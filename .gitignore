@@ -1,0 +1,58 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# C and Windows build output
+build/
+**/build/
+*.o
+*.obj
+*.res
+*.exe
+*.dll
+*.pdb
+
+# Per-build configuration and marker material
+conan_config.h
+*.allow
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Runtime evidence and potentially sensitive captures
+*.log
+*.jsonl
+*.dmp
+*.core
+core
+*.pcap
+*.pcapng
+*.etl
+*.evtx
+
+# Unreviewed archives
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+*.rar
+
+# Local editor and operating-system state
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local-only publication audit
+PRE_PUBLICATION_SECURITY_AUDIT.md
