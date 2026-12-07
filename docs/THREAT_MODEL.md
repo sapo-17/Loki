@@ -1,74 +1,103 @@
 # Threat model
 
-## Scope and objective
+## Scope
 
-Conan Transfer operates only between the authorized Kali/Mythic VM and Windows
-Server 2019 VM on a private, non-forwarded virtual segment. It moves
-purpose-built synthetic files through one fixed Windows directory. It is not a
-general file manager and is not intended for a Domain Controller, production
-host, Internet route, personal data, credentials, or arbitrary filesystem
-content.
+Authorized, isolated laboratory. The operator controls the Mythic server, the
+payload build, the marker file, and the Windows test host. The agent is not
+intended for third-party systems.
 
-## Assets and failure modes
+## Assets
 
-| Asset | Failure mode |
-|---|---|
-| SRV19 filesystem | traversal, reparse-point escape, hardlink escape, overwrite, partial file |
-| Synthetic file integrity | truncation, reordering, corruption, wrong Mythic file |
-| Laboratory isolation | callback routed or bound outside the private segment |
-| Task evidence | registration/chunk activity mistaken for completed execution |
-| Audit trail | malformed filename injection, missing final record, local tampering |
-| Payload secrets | embedded per-payload AES key recovered from the PE |
+- The agent's AES/HMAC key and callback configuration.
+- Tasking and result payloads, including shellcode bytes and file content.
+- The C2 session, marker token, and build/expiry window.
+- The host filesystem under the configured transfer root.
+- The current user's Run key value when persistence is installed.
 
-## Controls
+## Capabilities in scope
 
-- The builder compiles a fixed root, limit, and audit filename; no task can
-  supply a directory.
-- Both the Python task layer and C agent enforce the same restrictive basename
-  grammar. C validates again before logging.
-- Root and child handles are checked for reparse points. Final handle paths must
-  equal canonical root plus exact basename. Hardlink count must be one.
-- Open handles deny delete sharing during each transfer, reducing rename/swap
-  races.
-- Upload uses a task-UUID temporary file, `CREATE_NEW`, no sharing, exact byte
-  count, streaming SHA-256, flush, and a no-replace atomic rename.
-- Download fixes file size before registration, reads exact chunks, and hashes
-  the bytes sent.
-- Mythic file UUID, chunk number, total chunks, size, and terminal hash are
-  correlated and bounded.
-- Empty and >1 MiB files are rejected. Transferred files are never launched.
-- Start/success/error records use fixed operation/status strings and validated
-  basenames.
-- Marker/expiry, one-task execution, private callback validation, AES/HMAC,
-  disabled redirects/proxy, and bounded WinHTTP timeouts are inherited.
-- There is no shell, dynamic loading, BOF/COFF support, executable memory,
-  persistence, elevation, injection, AMSI/ETW modification, or driver access.
+- Persistent HTTP C2 with check-in, batched tasking, and reconnect.
+- Native file transfer with streaming, SHA-256, canonical path checks, and
+  no-replace upload.
+- In-process x64 shellcode execution with RW→RX protections and exit-code
+  reporting.
+- Native `exec` process launch without a console window, with merged output,
+  per-task timeout, and output cap.
+- Automatic current-user Run-key persistence after the marker/expiry gate.
+- Image-section RC4-drop768 sleep mask through a copied RX stub on a
+  Foliage-inspired APC worker.
+- Read-only environment probe.
 
-## Residual risk and limitations
+## Explicitly out of scope
 
-- The software cannot determine whether file contents are genuinely synthetic.
-  Naming, fixed root, test procedure, and operator review provide that boundary.
-- Rejecting all files with more than one hardlink is conservative and may deny a
-  legitimate test file.
-- The JSONL audit is local evidence, not an append-only or authenticated log. A
-  sufficiently privileged user can alter it.
-- If the final audit append fails after an upload rename, the file remains but
-  the task reports an error. This avoids deleting a committed destination after
-  ownership has changed.
-- The marker is an administrative guard, not authentication. The AES key and
-  marker token are recoverable from the PE.
-- Standard Mythic check-in still sends host, user, domain, process, PID,
-  integrity level, OS build, and local IP addresses.
-- A process with permission to modify the fixed directory can race by creating
-  an existing destination, causing a safe denial of service.
-- Historical end-to-end results predate the structural refactor. The refactored
-  PE has not been executed through live Mythic on Windows Server 2019.
+- COFF/BOF loading, reflective PE loading, DLL plugins, and module stomping.
+- Process injection, APC injection, thread hijacking, and remote mapping.
+- Interactive shell, generic filesystem access, credential access, privilege
+  escalation, lateral movement, and driver use. `exec` is a native program
+  launcher, not an interactive shell.
+- Service, scheduled-task, WMI, COM-hijack, or startup-folder persistence.
+- AMSI/ETW modification, Defender exclusions, and defense-product bypass.
+- Log deletion or anti-forensics.
 
-## Stop conditions
+## Trust boundaries and controls
 
-Stop before execution if SRV19 is not the target, the VM has a routed/NAT/VPN
-path, the callback is not bound only to the isolated interface, the snapshot or
-recovery point is absent, Defender/Sysmon state is unknown, the build/marker is
-invalid, the fixed directory contains non-synthetic data, unexpected identity
-or content appears, or any requested action would require persistence,
-elevation, defense bypass, or a generic filesystem path.
+1. **Build gate.** The build accepts only private/loopback/link-local or
+   `localhost`/`.test` callbacks and requires AESPSK `aes256_hmac`.
+2. **Marker/expiry gate.** No network request occurs before the marker and
+   compiled time window validate. On failure the agent enters a dormant masked
+   sleep loop instead of a one-shot exit.
+3. **C2 envelope.** Mythic's HTTP profile supplies AES-256-CBC and HMAC-SHA256.
+   The inner protocol parser rejects malformed lengths, versions, kinds,
+   trailing data, and bodies over 65,536 bytes.
+4. **Transfer policy.** Only a plain ASCII basename is accepted. Canonical root
+   and file checks reject traversal, reparse points, hardlinks, and non-regular
+   children. Uploads use a private temporary file, integrity check, flush, and
+   no-replace commit.
+5. **Shellcode policy.** The operator must explicitly upload and task a blob.
+   The agent verifies the SHA-256 supplied by the tasking layer, writes RW,
+   changes to RX, and executes in its own process. No remote injection.
+6. **Exec policy.** The operator supplies an explicit program, optional flags,
+   and command. `CreateProcessW` uses `CREATE_NO_WINDOW`, hidden window state,
+   a merged pipe, an explicit handle list, and `NUL` stdin. Only the direct
+   child is timed out and terminated.
+7. **Persistence policy.** Only the current user's Run value is written, and
+   only when the operator issues `persist install`. No elevation or service.
+8. **Sleep policy.** Idle image sections are RC4-drop768 masked and restored
+   through a copied RX stub on a suspended worker driven by one APC. The agent
+   does not mask while arbitrary shellcode runs.
+
+## Residual risks
+
+- **Arbitrary code.** Shellcode has the agent's token and can read the agent's
+  keys, contacts, and tasking, or crash/hang the process.
+- **Token scope.** Running as an administrator or SYSTEM gives shellcode and
+  file commands corresponding rights.
+- **Sleep mask is not encryption at rest.** The key and context are in process
+  memory; the mask only changes idle image bytes.
+- **Persistence visibility.** The Run value is visible to the user and to
+  registry-aware tooling. It survives logoff/logon but not executable removal.
+- **Transfer audit.** The JSONL audit is local evidence, not an authenticated
+  log, and may disclose task metadata.
+- **Result integrity.** Terminal results are inside the C2 envelope; there is no
+  independent signature from the agent.
+- **Marker secrecy.** Anyone who can read the build can obtain the marker token;
+  the gate enforces lab scope, not cryptographic authorization.
+- **Build configuration.** Generated `loki_config.h` contains the AES key and
+  must never be committed or published.
+- **Live C2.** End-to-end check-in, probe, transfer, shellcode, and persistence
+  were exercised through the lab HTTP listener. Hostile/malformed transport
+  frames remain outside the test set.
+
+## Detection surfaces
+
+Defenders and lab observers can look for:
+
+- WinHTTP process/network behavior and periodic HTTPS/HTTP POSTs.
+- A GUI-subsystem process with no console and a per-user Run value.
+- File writes under the configured transfer root and the JSONL audit.
+- RW→RX allocations and a thread whose start address is not backed by an image.
+- Temporary RW image sections, a suspended worker thread, APC delivery, and a
+  separate RX stub during idle sleep.
+- The marker file and build/expiry metadata.
+
+These surfaces are documented as observable behavior, not as evasion advice.

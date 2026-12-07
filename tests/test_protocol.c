@@ -1,5 +1,5 @@
-#include "conan/protocol.h"
-#include "conan/probe.h"
+#include "loki/protocol.h"
+#include "loki/probe.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -56,21 +56,21 @@ static void test_shared_task_fixture(void)
 {
     uint8_t fixture[64];
     uint8_t encoded[64];
-    uint8_t body[] = {1U};
-    size_t fixture_length = load_hex("tests/fixtures/task_request_v2.hex", fixture, sizeof(fixture));
+    uint8_t body[] = {LOKI_MAX_TASKS};
+    size_t fixture_length = load_hex("tests/fixtures/task_request_v4.hex", fixture, sizeof(fixture));
     size_t encoded_length = 0U;
-    conan_frame_view frame;
-    conan_reader reader;
+    loki_frame_view frame;
+    loki_reader reader;
     uint8_t task_count = 0U;
 
-    assert(conan_frame_decode(fixture, fixture_length, &frame));
-    assert(frame.kind == CONAN_TASK_REQUEST);
-    conan_reader_init(&reader, frame.body, frame.body_length);
-    assert(conan_read_u8(&reader, &task_count));
-    assert(task_count == 1U);
-    assert(conan_reader_done(&reader));
+    assert(loki_frame_decode(fixture, fixture_length, &frame));
+    assert(frame.kind == LOKI_TASK_REQUEST);
+    loki_reader_init(&reader, frame.body, frame.body_length);
+    assert(loki_read_u8(&reader, &task_count));
+    assert(task_count == LOKI_MAX_TASKS);
+    assert(loki_reader_done(&reader));
 
-    assert(conan_frame_encode(CONAN_TASK_REQUEST, body, sizeof(body), encoded,
+    assert(loki_frame_encode(LOKI_TASK_REQUEST, body, sizeof(body), encoded,
                               sizeof(encoded), &encoded_length));
     assert(encoded_length == fixture_length);
     assert(memcmp(encoded, fixture, fixture_length) == 0);
@@ -78,21 +78,21 @@ static void test_shared_task_fixture(void)
 
 static void test_shared_probe_fixture(void)
 {
-    uint8_t fixture[CONAN_PROBE_RESULT_SIZE];
-    uint8_t encoded[CONAN_PROBE_RESULT_SIZE];
+    uint8_t fixture[LOKI_PROBE_RESULT_SIZE];
+    uint8_t encoded[LOKI_PROBE_RESULT_SIZE];
     size_t encoded_length = 0U;
-    conan_probe_result probe = {
+    loki_probe_result probe = {
         .debugger_flags = 3U,
-        .hypervisor_families = CONAN_FAMILY_KVM_QEMU,
-        .evidence_flags = CONAN_EVIDENCE_CPUID_HYPERVISOR |
-                          CONAN_EVIDENCE_SMBIOS_KVM_QEMU,
+        .hypervisor_families = LOKI_FAMILY_KVM_QEMU,
+        .evidence_flags = LOKI_EVIDENCE_CPUID_HYPERVISOR |
+                          LOKI_EVIDENCE_SMBIOS_KVM_QEMU,
         .cpu_bucket = 3U,
         .ram_bucket = 3U,
         .disk_bucket = 4U,
-        .error_flags = CONAN_PROBE_ERROR_SERVICES,
+        .error_flags = LOKI_PROBE_ERROR_SERVICES,
     };
     size_t length = load_hex("tests/fixtures/probe_result_v1.hex", fixture, sizeof(fixture));
-    conan_reader reader;
+    loki_reader reader;
     uint8_t schema;
     uint8_t behavior_changed;
     uint8_t debugger;
@@ -104,22 +104,22 @@ static void test_shared_probe_fixture(void)
     uint8_t reserved;
     uint32_t errors;
 
-    assert(length == CONAN_PROBE_RESULT_SIZE);
-    assert(conan_probe_encode(&probe, encoded, sizeof(encoded), &encoded_length));
+    assert(length == LOKI_PROBE_RESULT_SIZE);
+    assert(loki_probe_encode(&probe, encoded, sizeof(encoded), &encoded_length));
     assert(encoded_length == length);
     assert(memcmp(encoded, fixture, length) == 0);
-    conan_reader_init(&reader, fixture, length);
-    assert(conan_read_u8(&reader, &schema));
-    assert(conan_read_u8(&reader, &behavior_changed));
-    assert(conan_read_u8(&reader, &debugger));
-    assert(conan_read_u8(&reader, &families));
-    assert(conan_read_u32(&reader, &evidence));
-    assert(conan_read_u8(&reader, &cpu));
-    assert(conan_read_u8(&reader, &ram));
-    assert(conan_read_u8(&reader, &disk));
-    assert(conan_read_u8(&reader, &reserved));
-    assert(conan_read_u32(&reader, &errors));
-    assert(conan_reader_done(&reader));
+    loki_reader_init(&reader, fixture, length);
+    assert(loki_read_u8(&reader, &schema));
+    assert(loki_read_u8(&reader, &behavior_changed));
+    assert(loki_read_u8(&reader, &debugger));
+    assert(loki_read_u8(&reader, &families));
+    assert(loki_read_u32(&reader, &evidence));
+    assert(loki_read_u8(&reader, &cpu));
+    assert(loki_read_u8(&reader, &ram));
+    assert(loki_read_u8(&reader, &disk));
+    assert(loki_read_u8(&reader, &reserved));
+    assert(loki_read_u32(&reader, &errors));
+    assert(loki_reader_done(&reader));
     assert(schema == 1U && behavior_changed == 0U && debugger == 3U);
     assert(families == 1U && evidence == 3U);
     assert(cpu == 3U && ram == 3U && disk == 4U && reserved == 0U);
@@ -129,31 +129,31 @@ static void test_shared_probe_fixture(void)
 static void test_invalid_frames(void)
 {
     uint8_t fixture[64];
-    size_t length = load_hex("tests/fixtures/task_request_v2.hex", fixture, sizeof(fixture));
-    conan_frame_view frame;
+    size_t length = load_hex("tests/fixtures/task_request_v4.hex", fixture, sizeof(fixture));
+    loki_frame_view frame;
 
-    assert(!conan_frame_decode(fixture, length - 1U, &frame));
-    fixture[4] = 3U;
-    assert(!conan_frame_decode(fixture, length, &frame));
+    assert(!loki_frame_decode(fixture, length - 1U, &frame));
     fixture[4] = 2U;
+    assert(!loki_frame_decode(fixture, length, &frame));
+    fixture[4] = 3U;
     fixture[6] = 1U;
-    assert(!conan_frame_decode(fixture, length, &frame));
+    assert(!loki_frame_decode(fixture, length, &frame));
 }
 
 static void test_u64_codec(void)
 {
     uint8_t encoded[8];
     uint64_t decoded = 0U;
-    conan_writer writer;
-    conan_reader reader;
+    loki_writer writer;
+    loki_reader reader;
 
-    conan_writer_init(&writer, encoded, sizeof(encoded));
-    assert(conan_write_u64(&writer, 0x0102030405060708ULL));
+    loki_writer_init(&writer, encoded, sizeof(encoded));
+    assert(loki_write_u64(&writer, 0x0102030405060708ULL));
     assert(writer.length == sizeof(encoded));
-    conan_reader_init(&reader, encoded, sizeof(encoded));
-    assert(conan_read_u64(&reader, &decoded));
+    loki_reader_init(&reader, encoded, sizeof(encoded));
+    assert(loki_read_u64(&reader, &decoded));
     assert(decoded == 0x0102030405060708ULL);
-    assert(conan_reader_done(&reader));
+    assert(loki_reader_done(&reader));
 }
 
 int main(void)

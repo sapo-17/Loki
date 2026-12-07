@@ -1,61 +1,106 @@
-# Build guide
+# Build
 
-## Verified development environment
+## Requirements
 
-| Component | Observed version or contract |
-|---|---|
-| Development host | Ubuntu 26.04 x86-64, kernel 7.0.0-44-generic |
-| Offline builder VM | Kali GNU/Linux 2026.3 x86-64, kernel 7.2.15+kali-amd64 |
-| Host Python | 3.14.4 |
-| Kali Python | 3.14.10 |
-| Host GCC | 15.2.0, used only for portable C tests |
-| Windows cross-compiler | `x86_64-w64-mingw32-gcc (GCC) 16-win32` |
-| GNU Make | 4.4.1 |
-| Docker in Kali | 28.5.2 |
-| Payload type | `conan_transfer` 0.1.0 |
-| Binary protocol | 2 |
-| Python API | `mythic-container==0.6.0` |
-| Historical Mythic integration | CLI 3.4.0.61 and server 3.4.36 |
-| Target | Windows Server 2019 x64 |
+- Docker Engine with network access for the first image build;
+- MinGW-w64 GCC targeting x86_64 Windows;
+- GNU make;
+- Python 3 for the payload service and generated header;
+- Mythic 3.x with `mythic-container==0.6.0` for the payload service.
 
-The host does not provide the required MinGW cross-compiler. Windows builds were
-therefore performed in the authorized Kali VM with the pre-existing local
-`conan:latest` image. The Dockerfile inherits that image and performs no package
-installation. The verified workflow did not pull a replacement image or contact
-an Internet endpoint.
+`Payload_Type/loki/Dockerfile` is a public builder. Its base image is pinned
+by digest and installs the x86_64 MinGW toolchain, make, and
+`mythic-container==0.6.0`. No local `loki-builder` image is required. The
+service runs as the unprivileged `loki` container user.
 
-## Source and generated configuration
+The first build pulls the pinned Python base image, Debian packages, and the
+pinned Python package. A fully offline lab must pre-populate those layers or
+use a locally built image with the same toolchain.
 
-Agent sources are under:
+The verified build used MinGW-w64 GCC 12 and produced a GUI-subsystem PE32+
+x86-64 agent. `mythic-container==0.6.0` was installed from PyPI.
 
-```text
-Payload_Type/conan_transfer/conan_transfer/agent_code
+## Mythic service install
+
+The repository root contains the Mythic service `config.json` and the
+`Payload_Type/loki` folder. From the Mythic installation:
+
+```bash
+sudo ./mythic-cli install folder /path/to/this/repository -f
 ```
 
-The Makefile requires a generated `conan_config.h`. In a normal Mythic build,
-`agent_functions/builder.py` validates the selected HTTP profile and renders the
-header in a temporary build directory. It includes:
+The service container is named `loki`; the payload type and translator are
+`loki` and `loki_translator`. The builder starts the container and syncs the
+six command definitions.
 
-- payload UUID and per-payload AES key;
-- private callback host, port, path, TLS flag, and user agent;
-- exact build marker and expiry;
-- fixed transfer root, audit filename, 1 MiB limit, and 3072-byte chunk size;
-- bounded poll interval and attempt count.
+The installation builds the service image from the repository Dockerfile,
+pinned base digest, and the `.dockerignore` in `Payload_Type/loki`. The
+builder does not require a pre-existing local image.
 
-`include/conan_config.h.in` documents the C contract but is never compiled.
-Generated headers contain per-build material and must not be committed, logged,
-or copied into a publication archive.
+## Generated configuration
 
-## Build requirements
+The Mythic builder writes `build/generated/loki_config.h` from the payload
+UUID, AES key, callback host/port/path, TLS flag, User-Agent, marker path/token,
+transfer root, chunk size, sleep interval/jitter, and build/expiry times.
+The repository's `include/loki_config.h.in` documents the required symbols and
+is never compiled directly.
 
-- C17-capable MinGW-w64 cross-compiler and `windres`;
-- GNU Make;
-- Windows import libraries for WinHTTP, CNG, Crypt32, IP Helper, Advapi32,
-  Winsock, Secur32, and Ntdll;
-- Python 3 and `mythic-container==0.6.0` for the payload service;
-- a locally trusted builder image that satisfies the Dockerfile contract.
+The build accepts only an official Mythic `http` profile with AESPSK
+`aes256_hmac`, no proxy, and a private/loopback/link-local or `localhost`/`.test`
+callback host. `callback_interval` and `callback_jitter` are validated; the
+defaults are 15 seconds and 20 percent.
 
-The Makefile applies:
+## Transfer root build parameter
+
+The payload builder exposes one build parameter:
+
+| Name | Type | Default | Contract |
+|---|---|---|---|
+| `transfer_root` | String | `C:\ProgramData\Loki\Transfer` | Absolute local Windows directory for download, upload, and audit |
+
+Validation rules:
+
+- 1-240 printable ASCII characters;
+- absolute drive path, for example `C:\ProgramData\Loki\Transfer` or
+  `D:\Lab\Loki Transfer`;
+- no UNC or device path (`\\server\share`, `\\?\C:\...`);
+- no relative drive path (`C:folder`);
+- no empty, `.` or `..` component;
+- no `\`, `/`, `:`, `*`, `?`, `"`, `<`, `>`, or `|` inside components;
+- no component ending in a space or dot;
+- no Windows reserved device name such as `CON`, `NUL`, `COM1`, or `LPT1`;
+- no trailing backslash in the generated value; a supplied trailing backslash is
+  removed.
+
+Invalid values fail the payload build before compilation. The directory is not
+created by the agent. Create it on the target before
+deployment and grant the agent account the access it needs:
+
+```powershell
+New-Item -ItemType Directory -Force -Path 'D:\Lab\Loki Transfer'
+```
+
+The agent needs read access to the root and to downloaded files. It needs
+write access to create the JSONL audit during both `download` and `upload`, and
+to write uploaded files. If the root is missing or is a reparse point, transfer
+commands fail with error code `2`. The build message reports the selected root. The command
+accepts only a basename; it never accepts a task-supplied directory.
+
+## Agent build
+
+```bash
+cd Payload_Type/loki/loki/agent_code
+make BUILD_DIR=/tmp/loki-build CONFIG_DIR=/tmp/loki-build/generated all
+```
+
+`all` builds:
+
+```text
+/tmp/loki-build/loki.exe
+```
+
+The agent link uses `-mwindows`; `WinMain` is the entry point and no console is
+created. The strict flags are:
 
 ```text
 -std=c17 -O2 -Wall -Wextra -Wpedantic -Werror -Wconversion -Wshadow
@@ -63,88 +108,38 @@ The Makefile applies:
 -Wl,--gc-sections,--dynamicbase,--nxcompat,--high-entropy-va
 ```
 
-## Host tests
-
-From the repository root:
+## Validation targets
 
 ```bash
-python3 -m unittest discover -s tests -p 'test_*.py' -v
-
-tmp="$(mktemp -d)"
-cc -std=c17 -Wall -Wextra -Wpedantic -Werror -Wconversion -Wshadow \
-  -IPayload_Type/conan_transfer/conan_transfer/agent_code/include \
-  tests/test_protocol.c \
-  Payload_Type/conan_transfer/conan_transfer/agent_code/src/protocol.c \
-  Payload_Type/conan_transfer/conan_transfer/agent_code/src/probe_encode.c \
-  -o "$tmp/test_protocol"
-"$tmp/test_protocol"
-rm -rf "$tmp"
+make BUILD_DIR=/tmp/loki-build CONFIG_DIR=/tmp/loki-build/generated \
+  sleep-test shellcode-test persist-test transfer-tests exec-test
 ```
 
-These tests do not require Mythic or Windows and do not send network traffic.
-
-## Strict Windows cross-build
-
-With a temporary generated header already present in
-`/tmp/conan-transfer-generated/conan_config.h`:
-
-```bash
-cd Payload_Type/conan_transfer/conan_transfer/agent_code
-make BUILD_DIR=/tmp/conan-transfer-output \
-  CONFIG_DIR=/tmp/conan-transfer-generated \
-  all validation
-```
-
-Targets and outputs:
-
-| Target | Output | Purpose |
+| Target | Artifact | Purpose |
 |---|---|---|
-| `all` | `conan-transfer.exe` | One-shot Windows agent |
-| `observer` | `debug_observer.exe` | Harmless debugger-state observer |
-| `harness` | `debug_harness.exe` | Starts only the observer child under a debugger |
-| `transfer-tests` | `transfer_tests.exe` | Windows filesystem, integrity, and audit harness |
-| `validation` | all three validation executables | Aggregate validation build |
+| `sleep-test` | `sleep_mask_test.exe` | Masked image sleep and restore |
+| `shellcode-test` | `shellcode_test.exe` | RW→RX in-process thread execution |
+| `persist-test` | `persist_test.exe` | HKCU Run install/remove |
+| `transfer-tests` | `transfer_tests.exe` | Filesystem, ACL, integrity, audit |
+| `exec-test` | `exec_test.exe` | No-window cmd/PowerShell execution, merged output, cap, timeout |
+| `research` | `debug_harness.exe`, `debug_observer.exe` | Isolated debugger observation |
+| `validation` | all of the above | Aggregate validation build |
 
-`make clean` removes the selected build directory. Build output and generated
-configuration are intentionally excluded from source control.
+These targets do not contact Mythic, start a listener, or use the isolated lab
+network. Run the Windows executables only on an authorized test host.
 
-## Mythic builder behavior
+## Python tests
 
-The payload builder:
+```bash
+PYTHONPATH=Payload_Type/loki python3 -m unittest discover -s tests -v
+```
 
-1. accepts exactly one official HTTP C2 profile;
-2. requires `AESPSK=aes256_hmac` with matching 32-byte keys;
-3. rejects proxies, redirects, public callback IPs, unsupported non-laboratory
-   DNS names, and unsupported custom headers;
-4. creates a random build ID and a 14-day marker/expiry gate;
-5. compiles the fixed transfer root, 1 MiB limit, 3072-byte chunk size, and
-   audit filename into a temporary header;
-6. invokes `make` without a shell;
-7. returns only `conan-transfer.exe`;
-8. reports marker/root metadata without logging the AES key.
+## Clean
 
-## Verification result
+```bash
+make BUILD_DIR=/tmp/loki-build CONFIG_DIR=/tmp/loki-build/generated clean
+```
 
-**OBSERVED after the structural refactor:**
-
-- 20 Python tests passed with exit code 0;
-- the portable C protocol test printed `protocol C tests: ok`;
-- `make ... all validation` completed with warnings treated as errors;
-- the agent and all three validation programs were identified as PE32+ x86-64
-  Windows console executables;
-- temporary source, generated configuration, objects, and binaries were removed
-  from the Kali staging directory.
-
-**NOT TESTED after the structural refactor:** live Mythic payload build,
-callback, task delivery, Windows execution, and end-to-end hash comparison.
-
-## Compatibility boundaries
-
-- The public source does not provide the local `conan:latest` base image, so the
-  Dockerfile is not a self-bootstrapping build environment.
-- A different image behind that mutable tag is not equivalent to the observed
-  toolchain.
-- Other MinGW, Mythic, `mythic-container`, Windows, and architecture versions
-  are not verified.
-- Successful compilation does not establish runtime correctness; follow
-  [TESTING.md](TESTING.md) for the Windows/Mythic regression matrix.
+`clean` removes only the selected build directory. Generated configuration is
+excluded from source control. Never commit `loki_config.h`, build IDs, AES
+keys, marker tokens, or target evidence.

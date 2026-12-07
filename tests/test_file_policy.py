@@ -3,39 +3,45 @@ import sys
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "Payload_Type" / "conan_transfer"))
+sys.path.insert(0, str(ROOT / "Payload_Type" / "loki"))
 
-from conan_transfer.file_policy import validate_synthetic_filename  # noqa: E402
+from loki.file_policy import validate_transfer_filename  # noqa: E402
 
 
 class FilePolicyTests(unittest.TestCase):
-    def test_accepts_only_bounded_synthetic_basename(self):
+    def test_accepts_plain_basenames_of_any_type(self):
         for value in (
-            "synthetic-a.txt",
-            "synthetic-report_01.bin",
-            "synthetic-A.b-c.txt",
+            "report.txt",
+            "archive.tar.gz",
+            "payload.exe",
+            "README",
+            "quarterly report (final).pdf",
+            "a" * 255,
         ):
             with self.subTest(value=value):
-                self.assertEqual(validate_synthetic_filename(value), value)
+                self.assertEqual(validate_transfer_filename(value), value)
 
-    def test_rejects_paths_streams_links_names_and_wrong_extensions(self):
+    def test_rejects_paths_streams_devices_and_invalid_endings(self):
         invalid = (
-            "../synthetic-a.txt",
-            "synthetic-../a.txt",
-            r"C:\\Temp\\synthetic-a.txt",
-            "synthetic-a.txt:stream",
-            "synthetic-a.exe",
-            "other-a.txt",
-            "synthetic-é.txt",
-            "synthetic-.txt",
-            "synthetic-" + "a" * 60 + ".txt",
+            "../payload.bin",
+            "dir/payload.bin",
+            r"C:\Temp\payload.bin",
+            "payload.bin:stream",
+            "CON",
+            "con.txt",
+            "LPT1.log",
+            "trailing.",
+            "trailing ",
+            "control\x01name",
+            "nonascii-é.bin",
             "",
+            "a" * 256,
             None,
         )
         for value in invalid:
             with self.subTest(value=value):
                 with self.assertRaises(ValueError):
-                    validate_synthetic_filename(value)
+                    validate_transfer_filename(value)
 
 
 if __name__ == "__main__":

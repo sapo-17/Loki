@@ -1,101 +1,136 @@
 # Testing
 
-## Evidence labels
+## Current observed evidence
 
-- **OBSERVED:** this review captured command output or an existing project
-  artifact supports the statement.
-- **USER-OBSERVED:** the operator reported the result from the authorized
-  Windows/Mythic laboratory; this review did not independently rerun it.
-- **NOT TESTED:** no current result is claimed.
-
-## Current post-refactor checks
-
-| Check | Result | Scope |
+| Test | Result | Coverage |
 |---|---|---|
-| Python unit suite | **OBSERVED:** 20 tests passed, exit 0 | Protocol framing, translator codec, task dictionaries, filename policy, build configuration, callback restrictions, and transfer bounds |
-| Portable C protocol test | **OBSERVED:** `protocol C tests: ok`, exit 0 | Shared protocol-v2 fixture and portable codec behavior |
-| Strict MinGW build | **OBSERVED:** exit 0 with warnings treated as errors | Agent plus `debug_harness.exe`, `debug_observer.exe`, and `transfer_tests.exe` |
-| Artifact format | **OBSERVED:** four PE32+ x86-64 console executables | Static build output only |
-| Refactored payload on SRV19 | **NOT TESTED** | The post-refactor PE was not executed on Windows |
-| Refactored payload in live Mythic | **NOT TESTED** | No live callback or task was created during this review |
+| Python unit suite | **OBSERVED:** 32 tests passed, exit 0 | Protocol v4, exec task/output/result, task batches, free basename policy, `transfer_root` build configuration, translator codec |
+| Portable C protocol test | **OBSERVED:** `protocol C tests: ok`, exit 0 | Shared v4 fixture, frame bounds, probe encoding, u64 codec |
+| Mythic `transfer_root` build | **OBSERVED:** payload 6 build success; build message `Transfer root: D:\Lab\Loki Transfer`; `strings -el` on the artifact contains `D:\Lab\Loki Transfer` | Custom build parameter through the installed Loki service |
+| Windows custom-root transfer | **OBSERVED:** payload 7 with `C:\Lab\Loki Transfer` checked in; download task 43 returned `custom-root.txt` (39 bytes, SHA-256 `008c7422...`); upload task 44 wrote `custom-upload.bin` (39 bytes, same SHA-256); audit entries are under the custom root | End-to-end download/upload against the configured root |
+| Public Docker builder | **OBSERVED:** clean temporary clone built the pinned `python:3.12-slim-bookworm` image with `--no-cache`; MinGW GCC 12, `mythic-container==0.6.0`, and the agent compiled as UID 999 (`loki`); `loki.exe` was 383,322 bytes | Public Dockerfile, `.dockerignore`, non-root service |
+| Public service install | **OBSERVED:** `mythic-cli install folder` from the clean clone started `loki`; payload 8 built successfully through the installed service | End-to-end clone-to-payload build |
+| Strict MinGW build | **OBSERVED:** exit 0, warnings-as-errors | Agent plus `sleep_mask_test.exe`, `shellcode_test.exe`, `persist_test.exe`, `transfer_tests.exe`, `exec_test.exe`, `debug_harness.exe`, `debug_observer.exe` |
+| Windows sleep-mask test | **OBSERVED:** `before masked sleep` / `after masked sleep changed=1 restored=1 probe-exit=0`, exit 0 | Foliage-style APC worker with RC4-drop768 image encryption, proven by a separate reader process, followed by restore |
+| Windows shellcode test | **OBSERVED:** `shellcode ran=1 exit=42 error=0`, exit 0 | RW→RX in-process thread execution |
+| Windows exec test | **OBSERVED:** `exec tests: ok`, exit 0 | Default cmd flags, PowerShell default flags, merged output, output cap, timeout |
+| Windows persistence test | **OBSERVED:** `ensure=1 present-after-ensure=1 install=1 present=1 remove=1 absent=1 errors=0/0`, exit 0 | Automatic ensure plus install/remove of the HKCU Run value |
+| Windows transfer tests | **OBSERVED:** all PASS, `transfer Windows tests: ok`, exit 0 | Free basename policy, canonical root, hardlink/reparse rejection, streaming upload, no-overwrite, integrity, audit |
+| Dormant agent startup | **OBSERVED:** process alive after 4 s with no marker; stopped manually | Sleep-mask init and dormant loop on the real agent image |
+| Live Mythic tasking | **OBSERVED:** Loki callback, environment_probe, download, upload, shellcode_execute, persist, and exec tasks completed successfully | HTTP listener `loki-http`, payload type `loki` 0.3.0, Windows Server 2019 target |
 
-The strict build used C17 with `-Wall -Wextra -Wpedantic -Werror
--Wconversion -Wshadow`. Build configuration values were synthetic and temporary;
-all staging files were removed after verification.
+The Windows tests ran as the local Windows test administrator on Windows Server 2019 x64. The
+validation executables were served from the isolated Kali host over the lab
+network. The persistence harness removes the Run value it creates; the running
+agent then re-created it through the startup ensure path.
 
-## Reproducible host tests
+Live Mythic validation used listener `loki-http` bound to `<lab-listener-ip>:8081`,
+payload type `loki` 0.3.0. The custom-root validation used callback display 6;
+the earlier exec validation used display 5. The historical 0.2.0 run used
+display 2.
 
-From the repository root:
+The 0.3.0 service and protocol v4 are installed; the `exec` command is
+registered in the Mythic database. A fresh 0.3.0 payload was built through the
+GraphQL API and deployed. Live 0.3.0 results:
+
+- `exec whoami`: task 31 success, output the local administrator context, 21 bytes,
+  exit code 0;
+- `exec` with `powershell.exe` and `Write-Output loki-powershell`: task 32
+  success, output `loki-powershell`, 17 bytes, exit code 0.
+
+Historical 0.2.0 results:
+
+- `environment_probe`: task 2 success;
+- `download`: task 3 success, `probe.txt`, 19 bytes;
+- `persist remove`: task 4 success, Run value absent;
+- `persist install`: task 5 success, Run value present and pointing to
+  `C:\ProgramData\Loki\loki.exe`;
+- `shellcode_execute`: task 6 success with a 6-byte `mov eax,42; ret` blob;
+- `upload`: task 7 success, `upload-test.bin`, 18 bytes, SHA-256
+  `065A547B4D775BC699E4135916FE945CDE0FAB197F57B2370527E6A9BE4A4D85`.
+
+The old `conan` and `conan_transfer` payload types, commands, callbacks,
+tasks, payload files, and payload-specific C2 instances were removed or marked
+deleted during the deployment cleanup.
+
+## Python suite
 
 ```bash
-python3 -m unittest discover -s tests -p 'test_*.py' -v
-
-tmp="$(mktemp -d)"
-cc -std=c17 -Wall -Wextra -Wpedantic -Werror -Wconversion -Wshadow \
-  -IPayload_Type/conan_transfer/conan_transfer/agent_code/include \
-  tests/test_protocol.c \
-  Payload_Type/conan_transfer/conan_transfer/agent_code/src/protocol.c \
-  Payload_Type/conan_transfer/conan_transfer/agent_code/src/probe_encode.c \
-  -o "$tmp/test_protocol"
-"$tmp/test_protocol"
-rm -rf "$tmp"
+cd <repository>
+PYTHONPATH=Payload_Type/loki python3 -m unittest discover -s tests -v
 ```
 
-These tests do not contact Mythic, start a listener, or execute Windows code.
+Expected: 32 tests, `OK`.
 
-## Windows validation programs
+## Portable C protocol test
 
-`transfer_tests.exe` uses a PID-scoped child directory and synthetic bytes. It
-covers filename rejection, empty/oversized files, root and child confinement,
-reparse/hardlink rejection, no-overwrite upload commit, incomplete-upload
-cleanup, SHA-256, and JSONL audit behavior.
+```bash
+cd <repository>
+cc -std=c17 -O2 -Wall -Wextra -Wpedantic -Werror -Wconversion -Wshadow \
+  -I Payload_Type/loki/loki/agent_code/include \
+  -I /tmp/loki-build/generated \
+  tests/test_protocol.c \
+  Payload_Type/loki/loki/agent_code/src/protocol.c \
+  Payload_Type/loki/loki/agent_code/src/probe_encode.c \
+  -o /tmp/protocol_tests
+/tmp/protocol_tests
+```
 
-`debug_observer.exe` and `debug_harness.exe` are separate research programs. The
-harness starts only its supplied child with `DEBUG_ONLY_THIS_PROCESS`; the
-observer reports debugger state and always reports `behavior_changed=false`.
-They do not alter agent behavior.
+Expected: `protocol C tests: ok` (fixture `task_request_v4.hex`).
 
-The programs compiled after the refactor but were **NOT TESTED** on SRV19 during
-this review.
+## Cross-build
 
-## Historical laboratory evidence
+Generate a header with the payload builder or with a local test script, then:
 
-Before this structural refactor, the operator reported both version 0.1.0
-commands completing in the isolated Windows Server 2019 laboratory:
+```bash
+cd Payload_Type/loki/loki/agent_code
+make BUILD_DIR=/tmp/loki-build CONFIG_DIR=/tmp/loki-build/generated \
+  all sleep-test shellcode-test persist-test transfer-tests exec-test
+```
 
-- **USER-OBSERVED:** `lab_download` returned exit code 0; the Mythic artifact
-  byte count and SHA-256 matched the terminal result.
-- **USER-OBSERVED:** `lab_upload` returned exit code 0; the Windows destination
-  size, SHA-256, and final audit status matched.
-- **USER-OBSERVED:** a local filesystem harness and harmless debugger observer
-  completed successfully on Windows Server 2019.
+Expected: no warnings; PE32+ x86-64 artifacts. The agent is linked with
+`-mwindows`; the validation programs are console executables.
 
-Those results support the pre-refactor behavior but do not replace a post-change
-Windows regression run.
+## Windows tests
 
-## End-to-end regression matrix
+Run as an administrator in an isolated lab:
 
-Run each live case with a fresh one-shot payload and synthetic data only.
+```powershell
+C:\ProgramData\LokiValidation\sleep_mask_test.exe
+C:\ProgramData\LokiValidation\shellcode_test.exe
+C:\ProgramData\LokiValidation\persist_test.exe
+C:\ProgramData\LokiValidation\transfer_tests.exe C:\ProgramData\LokiValidation
+C:\ProgramData\LokiValidation\exec_test.exe
+```
 
-| Case | Expected result | Current post-refactor status |
-|---|---|---|
-| Mythic to `synthetic-upload.txt` | Exact bytes, matching SHA-256, success audit | **NOT TESTED** |
-| `synthetic-download.txt` to Mythic | Exact bytes, matching SHA-256, success audit | **NOT TESTED** |
-| Missing synthetic download | Terminal error; no completed file | **NOT TESTED** |
-| File over 1 MiB | Rejected before transfer or open, as applicable | **NOT TESTED** live; unit coverage **OBSERVED** |
-| Traversal, absolute path, ADS, or invalid extension | Rejected before filesystem access | **NOT TESTED** live; unit coverage **OBSERVED** |
-| Hardlink or reparse-point child | Rejected | **NOT TESTED** post-refactor |
-| Existing upload destination | Original file preserved; terminal error | **NOT TESTED** post-refactor |
-| Interrupted upload | Temporary file removed; no final destination | **NOT TESTED** post-refactor |
+Expected:
 
-For each case preserve the Mythic task UUID, task state transitions, terminal
-result, Windows audit records, independent source/destination hashes, and
-relevant telemetry. A task is not verified merely because it was submitted or a
-chunk was acknowledged.
+- sleep: `before masked sleep`, then `after masked sleep changed=1 restored=1 probe-exit=0`, exit 0;
+- shellcode: `shellcode ran=1 exit=42 error=0`, exit 0;
+- persistence: `persist ensure=1 present-after-ensure=1 install=1 present=1 remove=1 absent=1 errors=0/0`;
+- transfer: `transfer Windows tests: ok`;
+- exec: `exec tests: ok` (cmd, PowerShell, output cap, timeout).
 
-## Microsoft Defender interpretation
+The transfer harness creates and removes its own isolated root under the
+supplied parent. The persistence harness removes the Run value it creates.
 
-During the historical PoC interval, the operator reported only Defender
-Operational event IDs 1151 and 2001. No detection or block event was observed in
-that reviewed set. This does not prove that no scan occurred, that another log
-source was silent, or that future builds will produce the same result.
+## Dormant agent check
+
+```powershell
+$p = Start-Process -FilePath C:\ProgramData\LokiValidation\loki.exe -PassThru
+Start-Sleep -Seconds 4
+$p.HasExited
+if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+```
+
+Expected: `False` (the process is alive in the dormant masked-sleep loop). With
+no valid marker, no C2 request is made.
+
+## Not covered
+
+- Hostile/malformed protocol frames from a live transport.
+- Listener restart/failover and concurrent operators.
+- Hostile/malformed shellcode behavior and crash containment.
+- Hostile/malformed shellcode behavior and crash containment.
+- Sleep-mask interaction with debuggers, EDR, or exception delivery.
+- Restore from the lab snapshot.

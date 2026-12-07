@@ -2,8 +2,8 @@
 
 ## Source inventory
 
-The local source is `../../windows-evasion-techniques.html`, title **Windows
-Evasion Techniques — Offensive Security Reference**, SHA-256
+The analysis used a local copy of **Windows Evasion Techniques — Offensive
+Security Reference**, SHA-256
 `66a433523fef9334633ac15830444d5f25b7204aa1c2785e5110983306f8d37e`.
 It contains 62 entries in 10 categories:
 
@@ -33,7 +33,7 @@ and can be studied without loading code, modifying security controls, injecting
 into another process, or implementing evasion. A transparent observer can report
 the two Boolean results while keeping `behavior_changed=false`.
 
-This research is deliberately separate from the file-transfer agent. The agent
+This research is deliberately separate from the C2 agent. The agent
 does not call the observer and does not branch on its output.
 
 ## Mechanism and compatibility
@@ -44,7 +44,7 @@ query the current process, which is how the observer uses it. The implementation
 relies on Windows APIs rather than hard-coded PEB offsets, so x64 layout details
 remain inside the operating system contract.
 
-Expected SRV19 compatibility: both APIs are available on Windows Server 2019.
+Expected Windows test-host compatibility: both APIs are available on Windows Server 2019.
 The controlled harness creates the observer as its own child with
 `DEBUG_ONLY_THIS_PROCESS`; it does not attach to an unrelated process and should
 not require `SeDebugPrivilege` under the same standard-user session.
@@ -70,7 +70,7 @@ Artifacts:
   `DEBUG_ONLY_THIS_PROCESS`, forwards child stdout/stderr, and exits with the
   child status.
 
-Procedure on SRV19 from the validation directory as a standard laboratory
+Procedure on the Windows test host from the validation directory as a standard laboratory
 account:
 
 ```powershell
@@ -86,7 +86,7 @@ not bypass or debugger evasion.
 **HISTORICAL OBSERVATION:** both programs returned exit code 0 on Windows Server
 2019. The standalone observer reported both debugger fields false; the harnessed
 observer reported both fields true. Both retained `behavior_changed:false`.
-The programs cross-compiled after the structural refactor but were not rerun on
+The programs cross-compiled after the 0.2.0 rewrite but were not rerun on
 Windows during the final review.
 
 ## Observable behavior and detection

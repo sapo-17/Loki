@@ -1,146 +1,193 @@
 # Architecture
 
-## Relationship to Conan 0.1.0
+Loki 0.3.0 is a persistent x64 Mythic agent. The payload is a
+GUI-subsystem Windows executable built with MinGW-w64 and the official Mythic
+`http` C2 profile. The translator carries a compact binary protocol over the
+profile's AES/HMAC envelope.
 
-Conan Transfer is a separate variant of the earlier project-internal Conan
-agent. It retains the original C17/Win32 implementation model, Mythic builder
-and translator boundary, framed protocol, CNG/WinHTTP transport, identity
-collection, marker/expiry gate, and one-task lifecycle. The payload name is
-`conan_transfer`, the translator name is `conan_transfer_translator`, and the
-binary protocol version is 2.
-
-The original agent has no COFF parser, Beacon API compatibility layer,
-relocation or import resolver, executable-memory allocation, or dynamic command
-registry. Its payload metadata sets `supports_dynamic_loading = False`. Conan
-Transfer therefore implements `lab_download` and `lab_upload` as native,
-statically linked commands. No BOF loader or new code-execution mechanism was
-introduced.
-
-## High-level design
+## High-level flow
 
 ```mermaid
 flowchart LR
-    UI[Mythic operator task] --> PT[Payload service]
-    PT --> TX[Protocol v2 translator]
+    UI[Mythic operator] --> PT[Payload service]
+    PT --> TX[Protocol v4 translator]
     TX --> C2[Official HTTP C2 profile]
-    C2 --> MAIN[One-shot Windows lifecycle]
-    MAIN --> SESSION[Session and task codec]
-    MAIN --> CMD[Native command dispatcher]
-    CMD --> DL[lab_download]
-    CMD --> UL[lab_upload]
-    DL --> ROOT[Fixed transfer root]
-    UL --> ROOT
-    ROOT --> AUDIT[Local JSONL audit]
+    C2 --> MAIN[Persistent WinMain loop]
+    MAIN --> SAFE[Marker and expiry gate]
+    MAIN --> SESSION[Check-in and task codec]
+    SESSION --> REG[Static command table]
+    REG --> PROBE[environment_probe]
+    REG --> XFER[download / upload]
+    REG --> SC[shellcode_execute]
+    REG --> PER[persist]
+    REG --> EXE[exec]
+    MAIN --> MASK[APC image sleep mask]
 ```
 
-Mythic encrypts and authenticates the translated envelope. The translator maps
-Mythic task and file-transfer dictionaries to the bounded protocol frames used
-by the Windows process. The process accepts at most one task, posts one terminal
-result, and exits.
+## Module boundaries
 
-## Source organization
-
-### Windows agent
-
-| Module | Header | Responsibility |
-|---|---|---|
-| `src/main.c` | — | Entry point, safety gate, subsystem initialization, check-in orchestration, bounded polling, dispatch, cleanup, and exit code |
-| `src/session.c` | `conan/session.h` | Check-in framing, check-in response parsing, one-task request framing, and task response parsing |
-| `src/command.c` | `conan/command.h` | Probe/download/upload execution, transfer message helpers, acknowledgements, terminal result construction, and digest comparison |
-| — | `conan/task.h` | Shared internal `conan_task` representation |
-| `src/protocol.c` | `conan/protocol.h` | Exact-length frame, integer, byte, and text codecs |
-| `src/transport_winhttp.c` | `conan/transport.h` | WinHTTP exchange and encrypted Mythic envelope transport |
-| `src/crypto.c` | `conan/crypto.h` | Windows CNG AES/HMAC operations |
-| `src/identity.c` | `conan/identity.h` | Bounded check-in identity collection |
-| `src/safety.c` | `conan/safety.h` | Build marker and expiry validation before network initialization |
-| `src/transfer.c` | `conan/transfer.h` | Filename policy, handle-based confinement, upload transaction, and JSONL audit |
-| `src/sha256.c` | `conan/sha256.h` | Streaming Windows CNG SHA-256 |
-| `src/probe.c` | `conan/probe.h` | Existing normalized environment observation |
-| `src/probe_encode.c` | `conan/probe.h` | Portable encoding for the normalized probe result |
-
-Headers declare module interfaces and shared data contracts. Implementations are
-compiled separately; no source file includes another `.c` file. `task.h` depends
-only on the protocol and transfer constants. `session.h` consumes identity and
-task types. `command.h` consumes task and transport types. This direction keeps
-`main.c` free of command-specific message construction and avoids circular
-dependencies.
-
-### Mythic and Python components
-
-| Component | Responsibility |
+| Module | Responsibility |
 |---|---|
-| `agent_functions/builder.py` | Validates one HTTP profile, renders temporary C configuration, invokes the Makefile, and returns only the PE |
-| `agent_functions/lab_download.py` | Parses and validates a synthetic download basename |
-| `agent_functions/lab_upload.py` | Validates a selected Mythic file, size, destination basename, and source SHA-256 |
-| `protocol.py` | Protocol-v2 task and response codec plus Mythic file-transfer dictionaries |
-| `translator_codec.py` | Encrypted-envelope boundary used by the translation service |
-| `translator/translator.py` | Mythic translation-container integration |
-| `file_policy.py` | Task-side synthetic basename policy shared by both commands |
+| `main.c` | Initialization, safety gate, check-in, poll loop, reconnect, jitter, dormant loop |
+| `session.c` | Check-in/task framing; parses up to eight tasks |
+| `protocol.c` | Portable frame and primitive codec |
+| `command.c` | Static command table, dispatch, generic result, probe |
+| `command_transfer.c` | Streaming download/upload commands |
+| `chunk.c` | Shared Mythic file-chunk fetch |
+| `transfer.c` | Basename policy, canonical path checks, file operations, audit |
+| `shellcode.c` | Chunked shellcode fetch, SHA-256 verification, execution call |
+| `shellcode_exec.c` | RW→RX allocation and in-process thread execution |
+| `exec.c` | No-window `CreateProcessW`, merged pipe, reader thread, timeout, UTF-8 output |
+| `command_exec.c` | Exec output chunks and terminal exit-code result |
+| `persist.c` | Automatic HKCU Run ensure plus install/remove command |
+| `sleep_mask.c` + `sleep_mask_stub.S` | Image-section encryption, RX stub, APC worker, masked Sleep |
+| `transport_winhttp.c` | Reusable WinHTTP session and wire buffers |
+| `crypto.c`, `sha256.c`, `identity.c`, `safety.c` | CNG, hashing, identity, marker/expiry |
 
-## Entry-point refactor
+`main.c` contains no command-specific branch. Adding a command requires a
+table entry, a task encoding/decoding path, a Python command class, and a test.
 
-Before the structural refactor, `main.c` contained 811 lines and combined the
-lifecycle with task codecs, transfer message helpers, and all command
-implementations. It now contains 150 lines and retains only:
+## Persistent loop
 
-- required includes and process exit codes;
-- local lifecycle state;
-- marker, identity, crypto, and WinHTTP initialization;
-- check-in and bounded one-task polling;
-- command selection;
-- result reporting and deterministic cleanup.
+The agent checks in once, then polls in a loop. Each task request advertises
+`LOKI_MAX_TASKS` (8); the translator returns zero to eight tasks. The agent
+executes every task in order, sends one terminal result for each, then sleeps.
+A transport or result-ack failure tears down the WinHTTP session, sleeps, and
+reconnects with a fresh check-in. A marker or expiry failure destroys the
+transport and enters the dormant loop.
 
-The moved functions retain their prior control flow, constants, frame formats,
-error codes, audit calls, and filesystem APIs. Mythic command names, task
-parameters, external payload metadata, protocol IDs, and transfer restrictions
-are unchanged.
+The main task loop is cooperative and single-threaded. A shellcode task waits
+for its thread to return, so the sleep mask is not applied while arbitrary code
+is running. The sleep path creates one suspended worker thread per sleep cycle
+for APC delivery; it is joined before the main loop continues. Commands that need many chunks (file transfer and shellcode fetch)
+reuse the same `chunk.c` request path.
 
-## Lifecycle
+## Safety gate
 
-1. Zero local state and print the laboratory banner.
-2. Validate the exact build marker and expiry. Failure occurs before any network
-   request.
-3. Collect bounded identity fields.
-4. Initialize Windows CNG and WinHTTP.
-5. Build and exchange check-in; retain the callback UUID.
-6. Poll at the configured interval for at most the configured attempt count.
-7. If no task arrives, exit successfully without persistence.
-8. Dispatch one of `environment_probe`, `lab_download`, or `lab_upload`.
-9. Post a terminal result for the selected command.
-10. Destroy transport and crypto state, zero sensitive buffers, and exit.
+`loki_safety_validate` checks:
 
-The process does not install itself, create an autorun entry, load a transferred
-file, or accept a second task.
+- the compiled build time is in the past;
+- the compiled expiry time has not passed;
+- the marker file exists, is readable, and contains the build-specific token.
 
-## Transfer architecture
+At startup the agent validates the gate before any network request. If it
+fails, the agent never exits into a plain sleep: it enters the masked dormant
+loop and rechecks periodically. This preserves the `autorun` process while
+making no C2 traffic.
 
-### Download
+## File transfer
 
-The agent validates a basename, opens the fixed root, opens and verifies the
-child by handle, fixes its bounded size, registers a Mythic download, and sends
-numbered chunks while computing SHA-256. The final result reports exact bytes,
-digest, and error code. Registration and chunk acknowledgements do not complete
-the task.
+The transfer root is selected at payload build time through the
+`transfer_root` build parameter and compiled into the payload. A command
+supplies only a basename. The agent rejects separators, drive qualifiers, alternate streams,
+wildcards, control characters, reserved device names, `.`/`..`, and trailing
+spaces or dots. It then opens the root with `FILE_FLAG_OPEN_REPARSE_POINT`,
+resolves the final path, and verifies that the target is a regular, single-link
+child of the canonical root. Downloads stream until EOF; uploads use a private
+temporary file, SHA-256 verification, flush, and `MoveFileExW` without
+replacement. There is no fixed byte ceiling; the protocol's UINT32 chunk count
+is the practical limit (about 279 TB at 65,000-byte chunks).
 
-### Upload
+The optional JSONL audit remains in the configured transfer root. It records task
+id, operation, basename, status, byte count, SHA-256, and numeric error code.
 
-The payload service fetches the selected Mythic file during task creation,
-enforces 1–1,048,576 bytes, and inserts exact size and SHA-256 into tasking. The
-agent creates a task-specific temporary file with `CREATE_NEW`, validates every
-numbered chunk, writes and hashes exact bytes, then flushes and renames without
-replacement. Failure removes only the owned temporary file.
+## Shellcode execution
 
-Both commands use the same fixed root, filename policy, SHA-256 implementation,
-terminal result schema, and audit facility. Neither accepts a path or executes
-content.
+`shellcode_execute` carries a Mythic file id, byte count, and SHA-256 in the
+task. The agent fetches the file through the shared chunk path, hashes the
+assembled buffer, allocates RW memory, copies the blob, changes the allocation
+to RX, flushes the instruction cache, and runs it with `CreateThread` and
+`WaitForSingleObject(INFINITE)`. It does not create RWX memory, does not write
+to another process, and does not parse PE/COFF metadata.
+
+Arbitrary shellcode can call any Windows API available to the agent token, can
+exit the process, or can hang. The result reports the thread exit code when the
+thread returns. A thread that does not return prevents further tasking and the
+sleep mask.
+
+## Native exec
+
+`exec` carries a program string, an optional flags string, a command string, a
+timeout, and an output cap. The program can be `cmd.exe`, `powershell.exe`,
+`pwsh.exe`, or an absolute executable path. Bare names are resolved with
+`SearchPathW`; an explicit path is used as supplied.
+
+`exec.c` builds a child command line and launches it with:
+
+- `CREATE_NO_WINDOW`;
+- `STARTF_USESHOWWINDOW` + `SW_HIDE`;
+- a merged stdout/stderr pipe;
+- an explicit `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` so only the pipe and `NUL`
+  stdin are inherited;
+- `CREATE_UNICODE_ENVIRONMENT`.
+
+A reader thread drains the pipe into a bounded buffer while the command runs,
+preventing pipe deadlock. The parent waits with the per-task timeout. On
+timeout it terminates only the direct child, waits for the reader with a short
+grace period, and returns `timed_out=true`. Output is decoded as UTF-8 when
+valid, otherwise as the OEM code page, then re-encoded to UTF-8 for the C2.
+
+The task result is terminal only after all output chunks have been
+acknowledged. Each `EXEC_OUTPUT_REQUEST` carries task UUID, sequence, length,
+and UTF-8 data; the translator renders it as `user_output` without marking the
+task complete. The final `EXEC_RESULT_REQUEST` carries exit code, raw output
+byte count, truncation, timeout, and agent error code. stdin is `NUL`, so
+interactive console programs are not supported.
+
+## Persistence
+
+After the marker and compiled expiry gate succeeds, the agent calls
+`loki_persist_ensure`. It reads the current executable path and ensures a
+quoted `REG_SZ` value named `Loki` exists under:
+
+```text
+HKCU\Software\Microsoft\Windows\CurrentVersion\Run
+```
+
+The helper compares the existing value with the current command and writes
+only when it differs, so a normal restart does not rewrite the registry. This
+is per-user, requires no elevation, and creates no service, scheduled task, or
+WMI subscription. It runs at user logon, not before logon. `persist install`
+is an idempotent manual trigger; `persist remove` deletes the value for the
+current process lifetime.
+
+## Sleep mask
+
+`loki_sleep_mask_init` parses the loaded PE, records the header and every
+loaded section with its intended protection, skips discardable/debug
+sections, allocates a context and an RX stub, and copies the stub from the
+image. `loki_sleep_masked` generates a random key, calls the stub, and clears
+the key.
+
+The stub performs, in a copied code page:
+
+1. `VirtualProtect` each recorded range to RW;
+2. initialize RC4 with the 32-byte key and discard the first 768 keystream
+   bytes;
+3. XOR each range with the resulting keystream;
+4. `Sleep`;
+5. reinitialize RC4 with the same key and drop 768 bytes;
+6. XOR each range again;
+7. restore each recorded protection.
+
+The stub uses `VirtualProtect` and `Sleep` through function pointers stored in
+the context. The context, stub, thread stack, heap, and WinHTTP handles are not
+encrypted. The technique is memory obfuscation; it is not a cryptographic
+boundary and not a claim of EDR/AV bypass.
+
+`loki_sleep_masked` now uses a Foliage-inspired APC path: it creates a worker
+thread suppressed with `CREATE_SUSPENDED`, queues one APC pointing at the RX
+stub, and resumes the worker. The worker calls `SleepEx(INFINITE, TRUE)`; the
+APC runs the encrypt/sleep/decrypt stub from memory outside the encrypted
+image. The stub sets a `completed` field before returning, the worker signals
+an event, and the main thread continues. The single APC is deliberate: the
+stub is monolithic, and splitting it into a multi-APC chain would require a
+second non-encrypted worker stub so the worker never executes encrypted image
+code between APCs. Thread creation occurs once per sleep cycle.
 
 ## Dependencies
 
-Runtime imports are limited to Windows system libraries used for process,
-filesystem, network, identity, IP, CNG, and security APIs. The Python payload
-service pins `mythic-container==0.6.0`. The offline Dockerfile inherits the
-pre-existing local `conan:latest` builder image and installs nothing.
-
-Protocol details are in [PROTOCOL.md](PROTOCOL.md); command contracts are in
-[COMMANDS.md](COMMANDS.md); residual risks are in
-[SECURITY_CONSIDERATIONS.md](SECURITY_CONSIDERATIONS.md).
+Runtime imports are Windows system libraries for process, filesystem, network,
+identity, IP, CNG, registry, and security APIs. The Python payload service
+pins `mythic-container==0.6.0`. There is no third-party C library, COFF loader,
+Beacon API layer, or reflective loader.

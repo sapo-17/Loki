@@ -19,7 +19,7 @@ build/
 *.pdb
 
 # Per-build configuration and marker material
-conan_config.h
+loki_config.h
 *.allow
 .env
 .env.*

@@ -1,121 +1,166 @@
-# Native transfer commands
+# Commands
 
-Conan Transfer 0.1.0 implements `lab_download` and `lab_upload` as native,
-statically linked commands. They are not Beacon Object Files and do not use a
-COFF loader. Both commands operate on one non-empty synthetic file, use the
-fixed Windows transfer root, and enforce a 1 MiB maximum.
+Loki 0.3.0 exposes six native commands through a static table. None
+is a BOF, a reflective PE, or a DLL plugin.
 
-## Shared filename policy
+## Basename policy for transfer commands
 
-The Python task layer and Windows agent independently require an ASCII basename
-that:
+`download` and `upload` accept one plain basename. The policy is shared
+by the Python task layer and the Windows agent:
 
-- is at most 64 bytes;
-- starts with `synthetic-`;
-- continues with an alphanumeric character;
-- contains only alphanumeric characters, `.`, `_`, or `-` after that prefix;
-- ends in `.txt` or `.bin`;
-- never contains `..`.
+- 1–255 ASCII bytes;
+- printable characters only;
+- no `\`, `/`, `:`, `*`, `?`, `"`, `<`, `>`, or `|`;
+- not `.` or `..`;
+- no trailing space or dot;
+- not a Windows reserved device name (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`,
+  `LPT1`–`LPT9`, with or without an extension).
 
-Directories, drive-qualified paths, alternate data streams, separators, and
-Unicode names are rejected. The task never supplies a directory.
+There is no extension restriction and no fixed size ceiling. Directories,
+drive-qualified paths, alternate data streams, and Unicode names are rejected.
+The directory is selected by the `transfer_root` build parameter; the default is
+`C:\ProgramData\Loki\Transfer`. See [BUILD.md](BUILD.md).
 
-## `lab_download`
+## `environment_probe`
 
-### Purpose
+No parameters. Collects normalized, read-only hypervisor/resource indicators
+and returns the existing 16-byte probe schema. It does not change system state.
 
-Transfer one synthetic file from the fixed Windows directory to Mythic for
-retrieval in the authorized Kali environment.
+## `download`
 
-### Parameter
-
-| Name | Mythic type | Contract |
+| Parameter | Type | Contract |
 |---|---|---|
-| `filename` | `String` | Synthetic basename only; plain command-line or JSON argument input is accepted by the task parser |
+| `filename` | String | Basename in the configured transfer root |
 
-Example task syntax:
+Example:
 
 ```text
-lab_download synthetic-report.txt
+download quarterly-report.pdf
 ```
 
-### Agent validation and execution
+The agent opens a regular child of the canonical root, streams it in
+65,000-byte chunks, hashes it with CNG SHA-256, and registers it with Mythic.
+The terminal result contains operation, basename, byte count, SHA-256, status,
+and numeric error code. A missing file, reparse point, hardlink, or path escape
+fails closed.
 
-1. The Mythic command validates the basename before creating tasking.
-2. The agent validates it again before filesystem access or audit interpolation.
-3. The agent opens the compiled root and rejects a reparse-point root.
-4. It opens the named child, then rejects directories, reparse points,
-   hardlink counts other than one, path mismatches, empty files, and files over
-   1 MiB.
-5. It registers the download with Mythic and sends numbered chunks of at most
-   3072 bytes.
-6. It calculates SHA-256 while reading the exact bytes sent.
-7. It posts a terminal result with status, byte count, SHA-256, filename, and
-   numeric error code.
+## `upload`
 
-A successful chunk acknowledgement is not task completion. Completion requires
-the terminal result acknowledgement.
-
-## `lab_upload`
-
-### Purpose
-
-Transfer one synthetic file selected in Mythic to a new file in the fixed
-Windows directory.
-
-### Parameters
-
-| Name | Mythic type | Contract |
+| Parameter | Type | Contract |
 |---|---|---|
-| `file` | `File` | Existing Mythic file selected through the file picker |
-| `filename` | `String` | Synthetic destination basename only |
+| `file` | Mythic file | Content uploaded to Mythic first |
+| `filename` | String | Destination basename in the configured transfer root |
 
-The command expects JSON arguments produced by the Mythic file picker. Its help
-form is:
+Example:
 
 ```text
-lab_upload -file <Mythic file> -filename synthetic-output.bin
+upload -file <Mythic file> -filename archive.tar.gz
 ```
 
-### Task creation and agent execution
+The payload service reads the Mythic file, computes size and SHA-256, and the
+agent fetches chunks through the same upload-chunk mechanism used by
+`shellcode_execute`. Data is written to a private temporary file; the agent
+verifies size and SHA-256, flushes, and renames without overwriting an existing
+destination. No maximum byte count is enforced.
 
-1. The payload service retrieves the selected Mythic file.
-2. It rejects missing content, empty content, and content over 1 MiB.
-3. It records the exact size and SHA-256 in tasking.
-4. The agent revalidates the destination basename and expected size.
-5. It creates a task-specific temporary file with `CREATE_NEW`, without sharing,
-   under the fixed root.
-6. It requests numbered 3072-byte Mythic chunks and verifies file UUID, stable
-   chunk total, ordering, chunk lengths, and declared byte count.
-7. It calculates SHA-256 while writing. Size and hash must match tasking.
-8. It flushes and renames the temporary file to the final basename without
-   replacement. An existing destination causes failure.
-9. It posts the same terminal result schema used by `lab_download`.
+## `shellcode_execute`
 
-Failed or incomplete uploads remove only the temporary file owned by that task.
-Transferred files are never executed.
+| Parameter | Type | Contract |
+|---|---|---|
+| `file` | Mythic file | x64 position-independent shellcode |
+| `size` | Number | Computed by the payload service |
+| `sha256` | String | Computed by the payload service |
 
-## Audit and error reporting
+Example:
 
-Each operation attempts a `started` record and a final `success` or `error`
-record in `transfer-audit.jsonl`. Records include the task UUID, fixed operation
-and status strings, validated basename, byte count, SHA-256 when successful,
-and numeric error code.
+```text
+shellcode_execute -file <Mythic file>
+```
 
-| Code | Meaning |
-|---:|---|
-| 0 | none |
-| 1 | filename rejected |
-| 2 | transfer root rejected |
-| 3 | open/create failure |
-| 4 | unsupported file type |
-| 5 | link or canonical-path check failed |
-| 6 | size outside the allowed range |
-| 7 | local I/O failure |
-| 8 | size or SHA-256 integrity failure |
-| 9 | destination already exists |
-| 10 | audit write failure |
-| 11 | protocol or correlation failure |
+The agent fetches the blob in chunks, verifies SHA-256, allocates RW memory,
+copies the bytes, changes the allocation to RX, flushes the instruction cache,
+and invokes it on a new thread in the agent process. It waits for the thread
+and reports the exit code. No RWX allocation, no remote-process injection, no
+PE/COFF parsing.
 
-The audit is local evidence, not an authenticated or append-only security log.
-See [SECURITY_CONSIDERATIONS.md](SECURITY_CONSIDERATIONS.md) for residual risks.
+Risks: arbitrary shellcode runs with the agent token; it can exit or hang the
+process, corrupt memory, or create its own threads. Such effects are outside
+the mask/sleep safety contract.
+
+## `exec`
+
+| Parameter | Type | Contract |
+|---|---|---|
+| `program` | String | `cmd.exe`, `powershell.exe`, `pwsh.exe`, or an absolute executable path; default `cmd.exe` |
+| `flags` | String | Optional; empty selects the program default |
+| `command` | String | Command or arguments appended after program and flags |
+| `timeout_seconds` | Number | 1–3600; default 30 |
+| `max_output_bytes` | Number | 1–16,777,216; default 4 MiB |
+
+Examples:
+
+```text
+exec whoami
+exec -program cmd.exe -command "ipconfig /all"
+exec -program powershell.exe -command "Get-Process | Select-Object -First 5"
+```
+
+Default flags:
+
+- `cmd.exe` / `cmd`: `/d /s /c`;
+- `powershell.exe` / `pwsh.exe`: `-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -Command`;
+- any other program: empty.
+
+A non-empty `flags` replaces the default. The agent launches the child with
+`CreateProcessW`, `CREATE_NO_WINDOW`, `STARTF_USESHOWWINDOW`/`SW_HIDE`, a merged
+stdout/stderr pipe, and an explicit inherited-handle list. stdin is `NUL`.
+stdout and stderr share one pipe so output is ordered and the reader cannot
+deadlock between two pipes.
+
+Output is sent in `EXEC_OUTPUT_REQUEST` chunks (at most 60,000 UTF-8 bytes)
+before the terminal `EXEC_RESULT_REQUEST`. The terminal result contains exit
+code, raw output byte count, `truncated`, `timed_out`, and agent error code.
+The task completes only after the terminal result, not after an output chunk.
+A timeout terminates only the direct child.
+
+`exec` runs with the agent token. It is not a privilege-escalation primitive.
+Interactive programs that require stdin are unsupported.
+
+## `persist`
+
+| Parameter | Type | Contract |
+|---|---|---|
+| `action` | String | `install` or `remove` |
+
+Examples:
+
+```text
+persist install
+persist remove
+```
+
+`install` writes a quoted current-executable path as `REG_SZ` value
+`Loki` under
+`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. This is a per-user Run
+value: no administrator right, service, scheduled task, or WMI subscription.
+It executes at user logon, not before logon. `remove` deletes the value.
+
+The agent also calls the same idempotent ensure path automatically at startup,
+after the marker and compiled expiry checks pass. The automatic path compares
+the existing value and writes only when it differs.
+
+## Result schema
+
+Probe results use the existing `RESPONSE_REQUEST`/`RESPONSE_ACK` exchange.
+Transfer, shellcode, and persistence results use
+`COMMAND_RESULT_REQUEST`/`COMMAND_RESULT_ACK`:
+
+```text
+task UUID | command | status | bytes | SHA-256 | error/exit code | label
+```
+
+The translator renders a `user_output` object with `operation`, `status`,
+`bytes`, `sha256`, and command-specific fields (`filename`, `exit_code`,
+`action`). `exec` uses separate `EXEC_OUTPUT_REQUEST`/`EXEC_OUTPUT_ACK` and
+`EXEC_RESULT_REQUEST`/`EXEC_RESULT_ACK` messages so output can be chunked
+independently of the terminal result. See [PROTOCOL.md](PROTOCOL.md).

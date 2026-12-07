@@ -6,9 +6,9 @@ import unittest
 import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "Payload_Type" / "conan_transfer"))
+sys.path.insert(0, str(ROOT / "Payload_Type" / "loki"))
 
-from conan_transfer.protocol import (  # noqa: E402
+from loki.protocol import (  # noqa: E402
     CHUNK_SIZE,
     Evidence,
     Family,
@@ -19,7 +19,7 @@ from conan_transfer.protocol import (  # noqa: E402
     Reader,
     Writer,
 )
-from conan_transfer.translator_codec import agent_to_mythic, mythic_to_agent  # noqa: E402
+from loki.translator_codec import agent_to_mythic, mythic_to_agent  # noqa: E402
 
 PAYLOAD_ID = "00112233-4455-4677-8899-aabbccddeeff"
 CALLBACK_ID = "10213243-5465-4768-899a-abbccddeeff0"
@@ -38,7 +38,7 @@ class TranslatorTests(unittest.TestCase):
         writer.u8(0)
         writer.u32(17763)
         for value in ("lab-server", "student", "school-lab.test",
-                      "conan-transfer.exe", "10.0.0.20"):
+                      "loki.exe", "192.0.2.10"):
             writer.text8(value)
         result = agent_to_mythic(
             Frame(MessageKind.CHECKIN_REQUEST, 0, writer.finish()).encode()
@@ -52,10 +52,10 @@ class TranslatorTests(unittest.TestCase):
             "action": "get_tasking",
             "tasks": [{
                 "id": TASK_ID,
-                "command": "lab_upload",
+                "command": "upload",
                 "parameters": {
                     "file": FILE_ID,
-                    "filename": "synthetic-input.bin",
+                    "filename": "archive.tar.gz",
                     "size": 4,
                     "sha256": "00" * 32,
                 },
@@ -67,17 +67,93 @@ class TranslatorTests(unittest.TestCase):
         self.assertEqual(reader.u8(), 3)
         self.assertEqual(reader.uuid(), FILE_ID)
 
+    def test_tasking_response_encodes_exec(self):
+        encoded = mythic_to_agent({
+            "action": "get_tasking",
+            "tasks": [{
+                "id": TASK_ID,
+                "command": "exec",
+                "parameters": {
+                    "program": "cmd.exe",
+                    "flags": "",
+                    "command": "whoami",
+                    "timeout_seconds": 30,
+                    "max_output_bytes": 4096,
+                },
+            }],
+        })
+        reader = Reader(Frame.decode(encoded).body)
+        self.assertEqual(reader.u8(), 1)
+        self.assertEqual(reader.uuid(), TASK_ID)
+        self.assertEqual(reader.u8(), 6)
+        self.assertEqual(reader.text16(), "cmd.exe")
+        self.assertEqual(reader.text16(), "")
+        self.assertEqual(reader.text16(), "whoami")
+        self.assertEqual(reader.u16(), 30)
+        self.assertEqual(reader.u32(), 4096)
+        reader.done()
+
+    def test_exec_output_stays_plain_text(self):
+        writer = Writer()
+        writer.uuid(TASK_ID)
+        writer.u32(1)
+        writer.u16(5)
+        writer.raw(b"hello")
+        translated = agent_to_mythic(
+            Frame(MessageKind.EXEC_OUTPUT_REQUEST, 0, writer.finish()).encode()
+        )
+        response = translated["responses"][0]
+        self.assertEqual(response["user_output"], "hello")
+        self.assertEqual(response["status"], "success")
+
+    def test_tasking_response_encodes_shellcode_and_persist(self):
+        encoded = mythic_to_agent({
+            "action": "get_tasking",
+            "tasks": [{
+                "id": TASK_ID,
+                "command": "shellcode_execute",
+                "parameters": {
+                    "file": FILE_ID,
+                    "size": 6,
+                    "sha256": "00" * 32,
+                },
+            }],
+        })
+        reader = Reader(Frame.decode(encoded).body)
+        self.assertEqual(reader.u8(), 1)
+        self.assertEqual(reader.uuid(), TASK_ID)
+        self.assertEqual(reader.u8(), 4)
+        self.assertEqual(reader.uuid(), FILE_ID)
+        self.assertEqual(reader.u64(), 6)
+        self.assertEqual(reader.take(32), bytes(32))
+        reader.done()
+
+        encoded = mythic_to_agent({
+            "action": "get_tasking",
+            "tasks": [{
+                "id": TASK_ID,
+                "command": "persist",
+                "parameters": {"action": "remove"},
+            }],
+        })
+        reader = Reader(Frame.decode(encoded).body)
+        self.assertEqual(reader.u8(), 1)
+        self.assertEqual(reader.uuid(), TASK_ID)
+        self.assertEqual(reader.u8(), 5)
+        self.assertEqual(reader.u8(), 2)
+        reader.done()
+
     def test_transfer_messages_preserve_correlation_stage(self):
         writer = Writer()
         writer.uuid(TASK_ID)
         writer.u32(1)
         writer.u32(CHUNK_SIZE)
-        writer.text8("synthetic-result.txt")
+        writer.text8("quarterly-report.pdf")
         registration = agent_to_mythic(
             Frame(MessageKind.DOWNLOAD_REGISTER_REQUEST, 0, writer.finish()).encode()
         )
         self.assertEqual(
-            registration["responses"][0]["conan_transfer_stage"],
+            registration["responses"][0]["loki_stage"],
             "download_register",
         )
 
@@ -89,7 +165,7 @@ class TranslatorTests(unittest.TestCase):
                 "total_chunks": 1,
                 "chunk_num": 1,
                 "chunk_data": base64.b64encode(b"test").decode(),
-                "conan_transfer_stage": "upload_chunk",
+                "loki_stage": "upload_chunk",
             }],
         })
         self.assertEqual(Frame.decode(reply).kind, MessageKind.UPLOAD_CHUNK_RESPONSE)

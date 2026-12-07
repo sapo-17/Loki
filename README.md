@@ -1,177 +1,331 @@
-# Conan Transfer
+# Loki
 
-## Project Overview
+**A persistent x64 Mythic agent for authorized Windows red-team labs.**
 
-Conan Transfer is a C17 Mythic payload type for controlled, one-shot transfer of
-synthetic files in an isolated Windows laboratory. It extends the project's
-earlier Conan agent architecture with two native commands:
+Loki is a small, modular C17 agent for Mythic 3.x. It provides streaming file
+transfer, in-process x64 shellcode execution, command execution without a
+console window, current-user Run-key persistence, and a Foliage-inspired APC
+sleep mask. It is deliberately not a COFF/BOF loader, a reflective PE loader, a
+DLL plugin host, or a remote-injection framework.
 
-- `lab_download`: fixed Windows test directory to Mythic;
-- `lab_upload`: Mythic to the fixed Windows test directory.
+> **Repository:** [`Loki`](https://github.com/sapo-17/Loki)<br>
+> **Payload type:** `loki` · **Translator:** `loki_translator`<br>
+> **Version:** 0.3.0 · **License:** MIT<br>
+> **Status:** lab-ready; not a production C2 platform and not an EDR/AV bypass.
 
-The commands are statically linked built-ins. The project does not implement
-Beacon Object Files, a COFF loader, dynamic command loading, or transferred-file
-execution.
+This repository is for authorized security research, adversary emulation, and
+defensive validation in an isolated laboratory. It is not a turnkey operation
+against third-party systems.
 
-## Educational Context
+## Why Loki
 
-This repository documents a cybersecurity school laboratory project developed for educational purposes in an isolated and explicitly authorized virtual environment.
+- **Small, explicit lifecycle.** WinMain performs initialization, the safety
+  gate, check-in, task polling, reconnect, jitter, and the dormant/sleep loops.
+  Command behavior lives in separate modules behind a static command table.
+- **Controlled file transfer.** `download` and `upload` stream in 65,000-byte
+  chunks with SHA-256 verification, canonical-root checks, reparse-point and
+  hardlink rejection, and no fixed application-level byte ceiling.
+- **In-process shellcode only.** `shellcode_execute` verifies the blob, allocates
+  RW memory, changes it to RX, and runs it on a thread in the agent process. It
+  never creates RWX memory and never parses PE/COFF metadata.
+- **No-window native execution.** `exec` launches `cmd.exe`, PowerShell, `pwsh`,
+  or an absolute executable with `CREATE_NO_WINDOW`, hidden window state,
+  merged stdout/stderr, bounded output, and a per-task timeout.
+- **Simple per-user persistence.** A quoted current-executable path is ensured
+  under the current user's Run key. No administrator right, service, scheduled
+  task, or WMI subscription is required.
+- **Explicit safety gate.** A build-specific marker file and a compiled expiry
+  window gate all network activity. An invalid or expired build enters a
+  dormant masked-sleep loop instead of exiting or calling back.
+- **Reproducible builder.** The Mythic payload service builds from a public,
+  digest-pinned Docker image and runs as an unprivileged container user.
 
-The objective is to study Mythic payload development, bounded binary protocols,
-Windows filesystem confinement, integrity verification, audit correlation, and
-defensive telemetry. It is not a production deployment guide or a general file
-management agent.
+## Capabilities
 
-## Project Goals
-
-- Preserve the original one-shot agent lifecycle and Mythic interfaces.
-- Transfer only purpose-built synthetic `.txt` and `.bin` fixtures.
-- Constrain all Windows access to one compile-time laboratory directory.
-- Reject path traversal, links, arbitrary overwrite, empty files, and files over
-  1 MiB.
-- Verify transferred data with SHA-256 and record a local JSONL audit trail.
-- Keep Windows security research separate from transfer behavior.
-- Provide reproducible host tests and a strict Windows cross-build.
-
-## Laboratory Architecture
-
-The authorized environment contains:
-
-- a Kali Linux VM running Mythic, the payload service, translator, and offline
-  MinGW toolchain;
-- a Windows Server 2019 x64 VM used only for synthetic fixtures and validation;
-- a private virtual segment with no forwarding, NAT, VPN path, or Internet
-  route.
-
-No address, credential, management URL, or private topology detail is required
-by this repository. See [docs/LAB_ENVIRONMENT.md](docs/LAB_ENVIRONMENT.md).
-
-## Repository Structure
-
-| Path | Purpose |
+| Capability | Implementation |
 |---|---|
-| `Payload_Type/conan_transfer/` | Mythic payload service, translator, Python task commands, and offline container definition |
-| `Payload_Type/conan_transfer/conan_transfer/agent_code/` | C17 Windows agent, headers, resources, Makefile, and Windows validation sources |
-| `tests/` | Portable Python and C protocol/configuration tests |
-| `docs/` | Architecture, build, command, testing, security, protocol, and limitation references |
+| C2 transport | Official Mythic `http` profile with the `aes256_hmac` AESPSK envelope; WinHTTP; no proxy and no redirects |
+| Lifecycle | Persistent check-in/poll loop with jitter, reconnect, batched tasks, and a dormant mode |
+| Commands | Six native commands behind a static table; no command dispatch in `main.c` |
+| File transfer | Streaming, any safe ASCII basename, any file type, no fixed application-level ceiling |
+| Code execution | Position-independent x64 shellcode in a thread in the agent process |
+| Command execution | Generic `exec` for cmd.exe, PowerShell, `pwsh`, or an absolute executable; merged output; no console window |
+| Persistence | Automatic `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` value named `Loki`; current user only |
+| Idle behavior | RC4-drop768 image-section mask driven by a Foliage-inspired APC worker; no network while sleeping |
+| Safety gate | Build-specific marker plus compiled build/expiry window |
+| Build | MinGW-w64 x64, strict warnings-as-errors, generated per-payload header |
+| Protocol | Custom binary protocol v4 with task batching and chunked command output |
 
-## Features
+## Quick start
 
-- Mythic protocol version 2 with exact-length, bounded binary frames.
-- Official Mythic HTTP profile with AES256-HMAC message handling.
-- Build-specific marker and expiry gate before network initialization.
-- One callback, bounded polling, at most one task, then process exit.
-- Native `lab_download` and `lab_upload` commands.
-- Fixed Windows root:
-  `C:\ProgramData\RedTeamLab\Transfer`.
-- ASCII `synthetic-*.(txt|bin)` basename policy, maximum 64 bytes.
-- 1 MiB file limit and 3072-byte chunks in both directions.
-- Reparse-point, hardlink, canonical-path, and no-overwrite checks.
-- Streaming Windows CNG SHA-256 and terminal result correlation.
-- Fixed-schema local JSONL audit.
+### 1. Requirements
 
-## Build Requirements
+- Mythic 3.x with Docker Engine;
+- a disposable Kali/Ubuntu host for Mythic and the payload service;
+- an isolated Windows Server 2019 x64 (or compatible Windows x64) test target;
+- MinGW-w64 x64 and GNU make for local agent builds. The Mythic builder image
+  installs them automatically;
+- a private lab network. Do not point the callback at a public address.
 
-The verified laboratory build contract uses:
+### 2. Install the payload service
 
-- Python 3;
-- GNU Make;
-- `x86_64-w64-mingw32-gcc`;
-- Windows SDK import libraries supplied by MinGW;
-- `mythic-container==0.6.0`;
-- the pre-existing local `conan:latest` builder image.
-
-The Dockerfile deliberately performs no package installation and must not pull a
-replacement image. Full versions and compatibility boundaries are in
-[docs/BUILD.md](docs/BUILD.md).
-
-## Compilation
-
-The normal build path is the Mythic payload builder, which renders a temporary
-`conan_config.h` from the selected private HTTP profile and per-payload key, then
-invokes the agent Makefile.
-
-For an offline strict compile with an already generated test configuration:
+Clone the repository, then run the installer from the Mythic installation:
 
 ```bash
-cd Payload_Type/conan_transfer/conan_transfer/agent_code
-make BUILD_DIR=/tmp/conan-transfer-output \
-  CONFIG_DIR=/tmp/conan-transfer-generated \
-  all validation
+git clone https://github.com/sapo-17/Loki.git /path/to/loki
+cd /path/to/Mythic
+sudo ./mythic-cli install folder /path/to/loki -f
 ```
 
-Generated configuration contains per-build material and must not be committed.
-See [docs/BUILD.md](docs/BUILD.md) before compiling.
+The service container is named `loki`; the payload type is `loki` and the
+translator is `loki_translator`. The builder uses the public
+`Payload_Type/loki/Dockerfile` and `.dockerignore`; no local builder image is
+required.
+
+### 3. Build a payload
+
+Create a Windows payload in the Mythic UI or through GraphQL and select:
+
+- payload type `loki`;
+- exactly one official `http` C2 profile;
+- `AESPSK = aes256_hmac`;
+- a callback host that is private, loopback, link-local, `localhost`, or
+  `.test`;
+- the desired `transfer_root` build parameter.
+
+The build message reports the exact marker path, marker token, transfer root,
+chunk size, sleep interval, jitter, and expiry time. Use those generated values;
+do not copy a marker token from this README.
+
+### 4. Prepare the target
+
+Create the transfer root before deployment. The agent does not create it:
+
+```powershell
+New-Item -ItemType Directory -Force -Path 'C:\ProgramData\Loki\Transfer'
+```
+
+Create the marker using the exact path and content printed by the build:
+
+```powershell
+Set-Content -Path 'C:\ProgramData\Loki\loki.allow' `
+  -Value 'LOKI-LAB-V1:<build-id-from-mythic>' -NoNewline
+```
+
+Without a valid marker, or after the compiled expiry, Loki stays in the dormant
+masked-sleep loop and makes no network request.
+
+### 5. Deploy and task
+
+Run the generated `loki.exe` as the authorized test user. Loki starts its
+persistent loop, ensures the current-user Run value after the safety gate, checks
+in, and polls Mythic. Use the Mythic UI to issue commands; `exec` does not
+provide an interactive console and its stdin is `NUL`.
+
+## Commands
+
+| Command | Purpose | Example |
+|---|---|---|
+| `environment_probe` | Read-only hypervisor/resource indicators | `environment_probe` |
+| `download` | Fetch one file from the configured transfer root | `download quarterly-report.pdf` |
+| `upload` | Write one Mythic file to the transfer root | `upload -file <Mythic file> -filename archive.tar.gz` |
+| `shellcode_execute` | Fetch and run x64 shellcode in-process | `shellcode_execute -file <Mythic file>` |
+| `exec` | Run a native program without a console window | `exec whoami` |
+| `persist` | Install or remove the current-user Run value | `persist install` / `persist remove` |
+
+### Transfer commands
+
+`download` and `upload` accept one plain ASCII basename. They reject path
+components, drive qualifiers, alternate data streams, wildcards, Windows
+reserved device names, control characters, and trailing dots or spaces. There
+is no extension restriction and no fixed byte ceiling in the command; the
+protocol's 32-bit chunk count is the practical limit.
+
+`upload` is no-replace: an existing destination fails rather than being
+overwritten. Downloads reject zero-byte files, reparse points, and hardlinks.
+Every successful transfer verifies SHA-256 and writes a JSONL audit record in
+the configured transfer root.
+
+### `exec`
+
+`exec` launches the requested program with `CreateProcessW`,
+`CREATE_NO_WINDOW`, `SW_HIDE`, a merged stdout/stderr pipe, an explicit
+inherited-handle list, and `NUL` stdin.
+
+Default flags:
+
+| Program | Default flags |
+|---|---|
+| `cmd.exe` | `/d /s /c` |
+| `powershell.exe` / `pwsh.exe` | `-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -Command` |
+| Any other executable | none |
+
+A non-empty `flags` value replaces the default. The task result contains the
+exit code, raw output byte count, truncation flag, timeout flag, and agent error
+code. Output chunks are sent before the terminal result. `timeout_seconds`
+ranges from 1 to 3600 (default 30); `max_output_bytes` ranges from 1 to
+16,777,216 (default 4 MiB).
+
+Interactive programs that require stdin are not supported. A timeout terminates
+only the direct child; grandchildren are not tracked.
+
+### `persist`
+
+`persist install` writes a quoted current-executable path as a `REG_SZ` value
+named `Loki` under:
+
+```text
+HKCU\Software\Microsoft\Windows\CurrentVersion\Run
+```
+
+The agent also performs the same idempotent ensure automatically at startup
+after the marker and expiry checks pass. `persist remove` deletes the value for
+the current process lifetime. This is per-user persistence at logon, not a
+service and not an elevation primitive.
+
+## Build parameters
+
+| Name | Type | Default | Purpose |
+|---|---|---|---|
+| `transfer_root` | String | `C:\ProgramData\Loki\Transfer` | Absolute local Windows directory used by `download`, `upload`, and the JSONL audit |
+
+The value must be an absolute drive path with printable ASCII components and no
+UNC/device path, relative component, alternate stream, wildcard, reserved device
+name, or component ending in a space or dot. The directory must already exist
+on the target. See [Build](docs/BUILD.md) for the complete validation rules.
+
+## Build from source
+
+The Mythic builder invokes the same Makefile used locally:
+
+```bash
+cd Payload_Type/loki/loki/agent_code
+make BUILD_DIR=/tmp/loki-build CONFIG_DIR=/tmp/loki-build/generated all
+```
+
+The result is `loki.exe`, a GUI-subsystem PE32+ x86-64 executable with no
+console window. The build uses C17 with strict warnings-as-errors, stack
+protection, section garbage collection, ASLR, NX compatibility, and
+high-entropy VA.
+
+Validation targets:
+
+```bash
+make BUILD_DIR=/tmp/loki-build CONFIG_DIR=/tmp/loki-build/generated \
+  sleep-test shellcode-test persist-test transfer-tests exec-test
+```
+
+Run the resulting Windows programs only on an authorized test host.
 
 ## Testing
 
-Current post-refactor evidence:
+Python protocol, codec, policy, and build-configuration tests:
 
-- **OBSERVED:** 20 Python tests passed.
-- **OBSERVED:** the portable C protocol test printed
-  `protocol C tests: ok`.
-- **OBSERVED:** the agent and three Windows validation programs cross-compiled
-  as PE32+ x86-64 with warnings treated as errors.
-- **NOT TESTED:** the refactored PE has not been executed on Windows or through
-  live Mythic.
+```bash
+PYTHONPATH=Payload_Type/loki python3 -m unittest discover -s tests -q
+```
 
-Historical version 0.1.0 end-to-end transfer results were reported by the
-operator, but they do not replace a post-refactor Windows regression run. See
-[docs/TESTING.md](docs/TESTING.md).
+Current observed evidence is recorded in [Testing](docs/TESTING.md), including:
 
-## Security Constraints
+- Python and portable C protocol tests;
+- strict MinGW builds with warnings treated as errors;
+- Windows filesystem, sleep-mask, shellcode, persistence, and `exec` tests;
+- live Mythic check-in and tasking through an isolated HTTP listener;
+- a public Docker image built from a clean clone, installed through
+  `mythic-cli`, and used to build a payload successfully.
 
-- Authorized isolated laboratory use only.
-- Synthetic files only; no personal, credential, or production data.
-- No caller-supplied Windows path or directory.
-- No file execution, shell, persistence, privilege escalation, injection,
-  credential access, defense bypass, or telemetry modification.
-- No public callback address, proxy, redirect, or unsupported HTTP profile.
-- No Internet dependency during the verified build workflow.
+## Repository layout
 
-Details and residual risks are documented in
-[docs/SECURITY_CONSIDERATIONS.md](docs/SECURITY_CONSIDERATIONS.md).
+```text
+Payload_Type/loki/
+  Dockerfile                 public, digest-pinned payload service builder
+  .dockerignore              excludes secrets, build output, tests, and evidence
+  loki/
+    agent_code/              C17 agent, headers, Makefile, validation programs
+    agent_functions/         Mythic payload type and command definitions
+    protocol.py              binary protocol codec
+    translator_codec.py      Mythic translator support
+  translator/                Mythic translator
+docs/                        architecture, commands, protocol, build, testing, limits
+tests/                       Python tests and deterministic protocol fixtures
+```
 
-## Known Limitations
+## Sleep mask
 
-The process handles one task and one file, has no resume support, supports only
-the verified x86-64 Windows/Mythic contract, and cannot determine whether file
-contents are genuinely synthetic. Its local audit is not tamper-resistant. The
-offline Dockerfile depends on an existing mutable local image tag.
+The idle path encrypts the loaded image sections with RC4-drop768 using a fresh
+random 32-byte key per sleep cycle, sleeps, decrypts, and restores section
+protections. The encryption loop runs from a copied RX stub outside the
+encrypted image. The worker path is Foliage-inspired: a suspended worker thread
+receives one APC pointing at the stub, enters an alertable wait, and signals
+completion after the decrypt.
 
-The source in this repository is released under the
-[BSD 3-Clause License](LICENSE). External dependencies and locally supplied
-builder images retain their own terms. See
-[docs/LIMITATIONS.md](docs/LIMITATIONS.md).
+This is memory obfuscation. RC4 is used only as a fast stream cipher, not as a
+modern confidentiality primitive. The key, context, stub, thread stack, heap,
+shellcode allocations, and WinHTTP handles remain outside the encrypted
+regions. The project makes no EDR/AV bypass claim. A process with equivalent
+access can recover the key and observe the protection changes. This is a
+single-APC adaptation, not a full multi-APC Foliage port.
+
+## Limitations
+
+- Windows x64 only; tested on Windows Server 2019 x64. Other Windows x64 builds
+  are not validated.
+- No COFF/BOF loader, reflective PE loader, DLL plugin loader, or remote-process
+  injection.
+- `shellcode_execute` is in-process and waits indefinitely for its thread.
+  Arbitrary shellcode can hang, exit the process, or create its own threads.
+- `exec` is not an elevation primitive; stdin is `NUL`, output is capped per
+  task, and a timeout terminates only the direct child.
+- Persistence is current-user Run only. It runs at logon, not before logon, and
+  does not copy the executable.
+- The sleep mask is obfuscation, not a security boundary; thread creation and
+  temporary RW protections are observable.
+- One official HTTP profile only; no proxy, redirect, domain fronting, or
+  multiple C2 profiles.
+- Transfer commands accept only a basename and require a pre-existing transfer
+  root. Zero-byte downloads and overwriting uploads are rejected.
+- Hostile or malformed live transport frames are not tested.
+
+See [Limitations](docs/LIMITATIONS.md) for the full list.
+
+## Security and authorized use
+
+Use Loki only on systems you own or are explicitly authorized to test, within a
+defined scope and time window. The project is intended for isolated laboratory
+work, defensive validation, and education.
+
+The build gate rejects public callback addresses and gates all network activity
+behind a build-specific marker and compiled expiry. It is a safety control, not
+a substitute for rules of engagement. Do not commit generated configuration,
+marker tokens, AES keys, lab credentials, target evidence, or private
+infrastructure details to the public repository.
+
+The service container runs as an unprivileged `loki` user. The public Docker
+build context excludes generated configuration, `.env` files, keys, logs,
+archives, tests, and build output. Docker, PyPI, and apt remain supply-chain
+trust boundaries; inspect and pin dependencies for your own environment.
 
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md)
-- [Build](docs/BUILD.md)
-- [Laboratory environment](docs/LAB_ENVIRONMENT.md)
-- [Native commands](docs/COMMANDS.md)
+- [Commands](docs/COMMANDS.md)
 - [Protocol](docs/PROTOCOL.md)
+- [Build](docs/BUILD.md)
 - [Testing](docs/TESTING.md)
-- [Security considerations](docs/SECURITY_CONSIDERATIONS.md)
-- [Limitations](docs/LIMITATIONS.md)
 - [Threat model](docs/THREAT_MODEL.md)
-- [Windows research note](docs/WINDOWS_RESEARCH.md)
-- [Source provenance](docs/SOURCES.md)
+- [Limitations](docs/LIMITATIONS.md)
+- [Security considerations](docs/SECURITY_CONSIDERATIONS.md)
+- [Sources](docs/SOURCES.md)
+- [Changelog](CHANGELOG.md)
 
-## Credits
+## Acknowledgements
 
-Conan Transfer was developed from the earlier project-internal Conan 0.1.0
-agent architecture. It integrates with the open-source
-[Mythic](https://github.com/its-a-feature/Mythic) framework and uses documented
-Microsoft Windows APIs. Upstream names and project references do not imply
-endorsement.
+Mythic and its official HTTP C2 profile provide the service model, C2 profile,
+and transport envelope. The Loki translator and agent are original work. The
+sleep-mask design is inspired by publicly documented Foliage/Ekko research;
+Loki does not include copied third-party source. See [Sources](docs/SOURCES.md)
+for references and license notes.
 
-Repository source is licensed under BSD-3-Clause. Upstream components retain
-their own copyright and license terms.
+## License
 
-## Ethical and Legal Notice
-
-Use this project only on systems you own or are explicitly authorized to test,
-within documented rules of engagement. Preserve network isolation, use
-synthetic data, collect evidence, and remove test artifacts when the laboratory
-exercise ends.
+MIT. See [LICENSE](LICENSE).

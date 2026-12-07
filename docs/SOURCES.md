@@ -1,80 +1,67 @@
-# Source provenance
+# Sources and references
 
-## Project-internal origin
+These references identify documented interfaces and public research context.
+No third-party source is vendored. Implementations in this repository are
+original unless a file states otherwise.
 
-Conan Transfer was developed from the earlier project-internal Conan 0.1.0
-agent architecture. The earlier project is not part of the proposed public
-repository. The variant retains its builder/translator boundary, C17 one-shot
-lifecycle, framed protocol approach, Windows CNG/WinHTTP transport, marker
-gate, and environment probe. Transfer-specific protocol messages, filesystem
-confinement, integrity handling, audit, commands, and validation programs were
-implemented within the laboratory project.
+## Microsoft documentation
 
-The operator confirmed ownership of the project-internal source and selected
-BSD-3-Clause for the Conan Transfer repository. The complete grant and
-copyright notice are in the root `LICENSE` file. The earlier Conan tree remains
-outside the proposed public repository.
+- **PE Format** — image headers, sections, characteristics, and protection
+  semantics used by the sleep-mask section walker:
+  <https://learn.microsoft.com/en-us/windows/win32/debug/pe-format>.
+- **WinHTTP** — sessions, connections, requests, timeouts, redirects:
+  <https://learn.microsoft.com/en-us/windows/win32/winhttp/winhttp-sessions-overview>.
+- **CNG** — AES-CBC, HMAC-SHA256, SHA-256, and random generation:
+  <https://learn.microsoft.com/en-us/windows/win32/seccng/cng-portal>.
+- **VirtualAlloc / VirtualProtect / CreateThread / FlushInstructionCache** —
+  in-process execution and image protection transitions:
+  <https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualalloc>,
+  <https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualprotect>,
+  <https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createthread>.
+- **Registry Run keys** — per-user startup behavior:
+  <https://learn.microsoft.com/en-us/windows/win32/setupapi/run-and-runonce-registry-keys>.
+- **File paths and reparse points** — `GetFinalPathNameByHandleW`,
+  `FILE_FLAG_OPEN_REPARSE_POINT`, `MoveFileExW`:
+  <https://learn.microsoft.com/en-us/windows/win32/api/fileapi/>.
 
-## Locally inspected research material
+## Mythic
 
-The development workspace contained **Windows Evasion Techniques — Offensive
-Security Reference**, SHA-256:
-
-```text
-66a433523fef9334633ac15830444d5f25b7204aa1c2785e5110983306f8d37e
-```
-
-The document was inventoried locally. The selected research entry was
-`IsDebuggerPresent / CheckRemoteDebuggerPresent`, section
-`08 — Anti-Analysis`. The HTML source is not required by the agent and is not
-included in the proposed public repository. See
-[WINDOWS_RESEARCH.md](WINDOWS_RESEARCH.md) for the non-evasive study note.
-
-The installed laboratory environment was also inspected locally for:
-
-- Mythic payload and translation-container interfaces;
-- `mythic-container==0.6.0` task, file, payload, and translation classes;
-- Mythic `post_response.download` and `post_response.upload` behavior;
-- the pre-existing local `conan:latest` offline builder contract.
-
-No external endpoint was contacted during the final refactor, build, test, or
-documentation review.
-
-## Dependency licensing observed locally
-
-The installed `mythic-container` 0.6.0 distribution reports `BSD3` metadata and
-includes a BSD 3-Clause license file with copyright held by `its-a-feature`
-(2023). The package is referenced in `requirements.txt`; its source is not
-vendored in this repository.
-
-No license file or source-level copyright/SPDX notice was found in the earlier
-project-internal Conan tree. The operator confirmed ownership and authorized the
-BSD-3-Clause grant for the derived Conan Transfer source. The local builder
-image and compiled Windows artifacts remain excluded from the proposed public
-file set; any future binary distribution requires a separate review of
-toolchain runtime and image components.
-
-## Upstream projects and primary references
-
-- Mythic, source repository:
+- Mythic documentation and container API:
+  <https://docs.mythic-c2.net/>.
+- Mythic translation containers and `mythic-container` 0.6.0:
   <https://github.com/its-a-feature/Mythic>.
-- Mythic documentation, **Translation Containers**, **Agent Message Format**,
-  and **Initial Checkin**:
-  <https://docs.mythic-c2.net/version-3.0/customizing/payload-type-development/translation-containers>,
-  <https://docs.mythic-c2.net/version-3.0/customizing/payload-type-development/create_tasking/agent-side-coding/agent-message-format>,
-  <https://docs.mythic-c2.net/version-3.0/customizing/payload-type-development/create_tasking/agent-side-coding/initial-checkin>.
-- MythicMeta, **MythicContainerPyPi**, tag `v0.6.0`:
-  <https://github.com/MythicMeta/MythicContainerPyPi/tree/v0.6.0>.
-- Microsoft Learn, **IsDebuggerPresent function**:
-  <https://learn.microsoft.com/en-us/windows/win32/api/debugapi/nf-debugapi-isdebuggerpresent>.
-- Microsoft Learn, **CheckRemoteDebuggerPresent function**:
-  <https://learn.microsoft.com/en-us/windows/win32/api/debugapi/nf-debugapi-checkremotedebuggerpresent>.
-- Microsoft Sysinternals, **Sysmon**:
-  <https://learn.microsoft.com/en-us/sysinternals/downloads/sysmon>.
-- MITRE ATT&CK, **T1622 — Debugger Evasion**:
-  <https://attack.mitre.org/techniques/T1622/>.
-- MITRE ATT&CK, **T1497.001 — Virtualization/Sandbox Evasion: System Checks**:
+- Official HTTP C2 profile parameters and AESPSK behavior:
+  <https://github.com/MythicC2Profiles/http>.
+
+## Sleep-mask research context
+
+The implementation is an original section-level RC4-drop768 mask with a
+copied RX stub and a per-sleep 32-byte key. The following public research
+informed the concept of encrypting process memory
+during sleep and restoring it on wake; no code was copied:
+
+- C5pider, **Ekko** — sleep obfuscation with `NtContinue` and RC4:
+  <https://github.com/Cracked5pider/Ekko>.
+- C5pider, **Foliage** — timer/APC-based sleep obfuscation:
+  <https://github.com/Cracked5pider/Foliage>.
+- **Windows evasion techniques reference** — a local category reference used
+  during the project's analysis; it is not redistributed in this repository.
+
+The local reference document is not an authorization to implement every
+technique it describes. This project intentionally omits COFF/BOF loading,
+reflective PE loading, DLL plugins, injection, and EDR/AV bypass.
+
+## MITRE ATT&CK
+
+- T1547.001 — Registry Run Keys / Startup Folder:
+  <https://attack.mitre.org/techniques/T1547/001/>.
+- T1055 — Process Injection (only the in-process execution concept is relevant;
+  the agent does not inject into another process):
+  <https://attack.mitre.org/techniques/T1055/>.
+- T1497.001 — Virtualization/Sandbox Evasion: System Checks:
   <https://attack.mitre.org/techniques/T1497/001/>.
 
-These references identify interfaces and research context. Upstream projects
-and dependencies retain their own copyright and license terms.
+## Licenses
+
+The repository's own license is in [LICENSE](../LICENSE). Referenced projects
+and documentation retain their own terms. No third-party code is included.
