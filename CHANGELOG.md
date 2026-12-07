@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 — Exec and Foliage sleep (unreleased)
+## 0.3.0 — Exec and Foliage sleep (2026-12-07)
 
 - Bumped the wire protocol to v4 and added `exec` task, output-chunk, and
   terminal-result messages.
