@@ -1,6 +1,6 @@
 # Loki
 
-**A persistent x64 Mythic agent for authorized Windows red-team labs.**
+**A persistent x64 Mythic agent for authorized Windows red-team scopes.**
 
 Loki is a small, modular C17 agent for Mythic 3.x. It provides streaming file
 transfer, in-process x64 shellcode execution, command execution without a
