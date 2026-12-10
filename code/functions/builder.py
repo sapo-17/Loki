@@ -77,7 +77,7 @@ class Agent(PayloadType):
         }
     }
 
-    source_root = pathlib.Path(".") / "source"
+    agent_code_path = pathlib.Path(".") / "source"
     build_steps = [
         BuildStep(
             step_name="Validating",
@@ -134,7 +134,7 @@ class Agent(PayloadType):
                 source_path = temporary_path / "agent"
                 build_path = temporary_path / "build"
                 generated_path = build_path / "generated"
-                shutil.copytree(self.source_root, source_path)
+                shutil.copytree(self.agent_code_path, source_path)
                 generated_path.mkdir(parents=True)
                 (generated_path / "config.h").write_text(
                     render_header(config), encoding="utf-8", newline="\n"

@@ -234,11 +234,13 @@ refactor I observed:
 - a strict MinGW build with warnings treated as errors, producing
   `midra.exe` (381,990 bytes) and all validation executables;
 - a Docker image built from `code/` and running as the unprivileged `midra`
-  user, with the service package importing successfully.
+  user, with the service package importing successfully;
+- the `midra` service installed through `scripts/install-mythic.sh`, and
+  payload 11 built successfully through the live service.
 
-Windows runtime and live Mythic tasking were not rerun for 1.0.0 after the
-rename; the documented Windows and live-Mythic results are the historical
-0.3.0 baseline, not 1.0.0 claims.
+Windows runtime and live Mythic check-in/tasking were not rerun for 1.0.0
+after the rename; the documented Windows and live-task results are the
+historical 0.3.0 baseline, not 1.0.0 claims.
 
 ## Repository layout
 

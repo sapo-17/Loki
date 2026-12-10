@@ -8,6 +8,7 @@
   wire reader/writer types to avoid identifier shadowing.
 - Flattened the payload folder into `code/`, moved `agent_code` to `source/`,
   `agent_functions` to `functions/`, and moved headers to `source/include/`.
+- Restored the `PayloadType.agent_code_path` contract for the flattened `source/` directory after the first service install exposed the missing class attribute.
 - Added `scripts/install-mythic.sh` to stage the exact `Payload_Type/midra`
   layout required by Mythic CLI without keeping `Payload_Type` in the repository.
 - Updated version metadata to 1.0.0 and retained protocol v4.

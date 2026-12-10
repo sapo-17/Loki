@@ -12,8 +12,10 @@ the Windows guest agent was unavailable during this pass.
 | Portable C protocol test | **OBSERVED:** `protocol C tests: ok`, exit 0 | Shared v4 fixture, frame bounds, probe encoding, u64 codec |
 | Strict MinGW build | **OBSERVED:** exit 0 with warnings-as-errors; `midra.exe` was 381,990 bytes | Full agent plus `sleep_mask_test.exe`, `shellcode_test.exe`, `persist_test.exe`, `transfer_tests.exe`, `exec_test.exe`, `debug_harness.exe`, `debug_observer.exe` |
 | Docker builder | **OBSERVED:** image built from `code/`; service user `midra` (UID 999); `import functions.builder` succeeded; full agent and validation targets compiled | Dockerfile, `.dockerignore`, non-root service, flattened package layout |
+| Mythic service install | **OBSERVED:** `scripts/install-mythic.sh` staged `Payload_Type/midra`, `mythic-cli` installed the `midra` container, and the service ran as UID 999 | Staging compatibility with Mythic CLI and flattened `code/` layout |
+| Mythic payload build | **OBSERVED:** payload 11 built through the installed Midra service; marker `MIDRA-LAB-V1`, default root `C:\ProgramData\Midra\Transfer` | Full service-to-agent build path |
 | Windows runtime tests for 1.0.0 | **NOT TESTED** | the Windows guest agent was not connected; the 0.3.0 baseline below remains historical evidence |
-| Live Mythic tasking for 1.0.0 | **NOT TESTED** | Midra service and payload were not redeployed after the rename |
+| Live Mythic check-in/tasking for 1.0.0 | **NOT TESTED** | no 1.0.0 callback was deployed after the rename |
 
 ## Historical 0.3.0 baseline
 
