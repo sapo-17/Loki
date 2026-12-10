@@ -8,10 +8,10 @@
 - Python 3 for the payload service and generated header;
 - Mythic 3.x with `mythic-container==0.6.0` for the payload service.
 
-`Payload_Type/loki/Dockerfile` is a public builder. Its base image is pinned
+`code/Dockerfile` is a public builder. Its base image is pinned
 by digest and installs the x86_64 MinGW toolchain, make, and
-`mythic-container==0.6.0`. No local `loki-builder` image is required. The
-service runs as the unprivileged `loki` container user.
+`mythic-container==0.6.0`. No local `midra-builder` image is required. The
+service runs as the unprivileged `midra` container user.
 
 The first build pulls the pinned Python base image, Debian packages, and the
 pinned Python package. A fully offline lab must pre-populate those layers or
@@ -22,27 +22,31 @@ x86-64 agent. `mythic-container==0.6.0` was installed from PyPI.
 
 ## Mythic service install
 
-The repository root contains the Mythic service `config.json` and the
-`Payload_Type/loki` folder. From the Mythic installation:
+The repository root contains the Mythic service `config.json`, the `code`
+folder, and `scripts/install-mythic.sh`. Mythic CLI expects
+`Payload_Type/<agent>` at the folder passed to `install folder`, so use the
+staging installer rather than passing the repository root directly:
 
 ```bash
-sudo ./mythic-cli install folder /path/to/this/repository -f
+./scripts/install-mythic.sh /path/to/Mythic
 ```
 
-The service container is named `loki`; the payload type and translator are
-`loki` and `loki_translator`. The builder starts the container and syncs the
-six command definitions.
+The script copies `config.json` and `code/` into a temporary
+`Payload_Type/midra` layout, invokes `mythic-cli install folder`, and removes
+the staging directory on exit. The service container is named `midra`; the
+payload type and translator are `midra` and `midra_translator`. The builder
+starts the container and syncs the six command definitions.
 
 The installation builds the service image from the repository Dockerfile,
-pinned base digest, and the `.dockerignore` in `Payload_Type/loki`. The
+pinned base digest, and the `.dockerignore` in `code`. The
 builder does not require a pre-existing local image.
 
 ## Generated configuration
 
-The Mythic builder writes `build/generated/loki_config.h` from the payload
+The Mythic builder writes `build/generated/config.h` from the payload
 UUID, AES key, callback host/port/path, TLS flag, User-Agent, marker path/token,
 transfer root, chunk size, sleep interval/jitter, and build/expiry times.
-The repository's `include/loki_config.h.in` documents the required symbols and
+The repository's `source/include/config.h.in` documents the required symbols and
 is never compiled directly.
 
 The build accepts only an official Mythic `http` profile with AESPSK
@@ -56,13 +60,13 @@ The payload builder exposes one build parameter:
 
 | Name | Type | Default | Contract |
 |---|---|---|---|
-| `transfer_root` | String | `C:\ProgramData\Loki\Transfer` | Absolute local Windows directory for download, upload, and audit |
+| `transfer_root` | String | `C:\ProgramData\Midra\Transfer` | Absolute local Windows directory for download, upload, and audit |
 
 Validation rules:
 
 - 1-240 printable ASCII characters;
-- absolute drive path, for example `C:\ProgramData\Loki\Transfer` or
-  `D:\Lab\Loki Transfer`;
+- absolute drive path, for example `C:\ProgramData\Midra\Transfer` or
+  `D:\Lab\Midra Transfer`;
 - no UNC or device path (`\\server\share`, `\\?\C:\...`);
 - no relative drive path (`C:folder`);
 - no empty, `.` or `..` component;
@@ -77,7 +81,7 @@ created by the agent. Create it on the target before
 deployment and grant the agent account the access it needs:
 
 ```powershell
-New-Item -ItemType Directory -Force -Path 'D:\Lab\Loki Transfer'
+New-Item -ItemType Directory -Force -Path 'D:\Lab\Midra Transfer'
 ```
 
 The agent needs read access to the root and to downloaded files. It needs
@@ -89,14 +93,14 @@ accepts only a basename; it never accepts a task-supplied directory.
 ## Agent build
 
 ```bash
-cd Payload_Type/loki/loki/agent_code
-make BUILD_DIR=/tmp/loki-build CONFIG_DIR=/tmp/loki-build/generated all
+cd code/source
+make BUILD_DIR=/tmp/midra-build CONFIG_DIR=/tmp/midra-build/generated all
 ```
 
 `all` builds:
 
 ```text
-/tmp/loki-build/loki.exe
+/tmp/midra-build/midra.exe
 ```
 
 The agent link uses `-mwindows`; `WinMain` is the entry point and no console is
@@ -111,7 +115,7 @@ created. The strict flags are:
 ## Validation targets
 
 ```bash
-make BUILD_DIR=/tmp/loki-build CONFIG_DIR=/tmp/loki-build/generated \
+make BUILD_DIR=/tmp/midra-build CONFIG_DIR=/tmp/midra-build/generated \
   sleep-test shellcode-test persist-test transfer-tests exec-test
 ```
 
@@ -131,15 +135,15 @@ network. Run the Windows executables only on an authorized test host.
 ## Python tests
 
 ```bash
-PYTHONPATH=Payload_Type/loki python3 -m unittest discover -s tests -v
+PYTHONPATH=code python3 -m unittest discover -s tests -v
 ```
 
 ## Clean
 
 ```bash
-make BUILD_DIR=/tmp/loki-build CONFIG_DIR=/tmp/loki-build/generated clean
+make BUILD_DIR=/tmp/midra-build CONFIG_DIR=/tmp/midra-build/generated clean
 ```
 
 `clean` removes only the selected build directory. Generated configuration is
-excluded from source control. Never commit `loki_config.h`, build IDs, AES
+excluded from source control. Never commit `config.h`, build IDs, AES
 keys, marker tokens, or target evidence.

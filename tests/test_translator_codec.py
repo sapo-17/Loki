@@ -6,9 +6,9 @@ import unittest
 import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "Payload_Type" / "loki"))
+sys.path.insert(0, str(ROOT / "code"))
 
-from loki.protocol import (  # noqa: E402
+from protocol import (  # noqa: E402
     CHUNK_SIZE,
     Evidence,
     Family,
@@ -19,7 +19,7 @@ from loki.protocol import (  # noqa: E402
     Reader,
     Writer,
 )
-from loki.translator_codec import agent_to_mythic, mythic_to_agent  # noqa: E402
+from translator_codec import agent_to_mythic, mythic_to_agent  # noqa: E402
 
 PAYLOAD_ID = "00112233-4455-4677-8899-aabbccddeeff"
 CALLBACK_ID = "10213243-5465-4768-899a-abbccddeeff0"
@@ -38,7 +38,7 @@ class TranslatorTests(unittest.TestCase):
         writer.u8(0)
         writer.u32(17763)
         for value in ("lab-server", "student", "school-lab.test",
-                      "loki.exe", "192.0.2.10"):
+                      "midra.exe", "192.0.2.10"):
             writer.text8(value)
         result = agent_to_mythic(
             Frame(MessageKind.CHECKIN_REQUEST, 0, writer.finish()).encode()
@@ -153,7 +153,7 @@ class TranslatorTests(unittest.TestCase):
             Frame(MessageKind.DOWNLOAD_REGISTER_REQUEST, 0, writer.finish()).encode()
         )
         self.assertEqual(
-            registration["responses"][0]["loki_stage"],
+            registration["responses"][0]["stage"],
             "download_register",
         )
 
@@ -165,7 +165,7 @@ class TranslatorTests(unittest.TestCase):
                 "total_chunks": 1,
                 "chunk_num": 1,
                 "chunk_data": base64.b64encode(b"test").decode(),
-                "loki_stage": "upload_chunk",
+                "stage": "upload_chunk",
             }],
         })
         self.assertEqual(Frame.decode(reply).kind, MessageKind.UPLOAD_CHUNK_RESPONSE)

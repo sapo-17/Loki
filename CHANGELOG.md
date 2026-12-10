@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.0 — Midra rename and restructure (unreleased)
+
+- Renamed the payload type, binary, service, translator, registry value,
+  marker, paths, documentation, and repository identity from Loki to Midra.
+- Removed the brand prefix from internal C symbols and macros; renamed the
+  wire reader/writer types to avoid identifier shadowing.
+- Flattened the payload folder into `code/`, moved `agent_code` to `source/`,
+  `agent_functions` to `functions/`, and moved headers to `source/include/`.
+- Added `scripts/install-mythic.sh` to stage the exact `Payload_Type/midra`
+  layout required by Mythic CLI without keeping `Payload_Type` in the repository.
+- Updated version metadata to 1.0.0 and retained protocol v4.
+- Updated tests, build instructions, Dockerfile user, and documentation.
+
 ## 0.3.0 — Exec and Foliage sleep (2026-12-07)
 
 - Bumped the wire protocol to v4 and added `exec` task, output-chunk, and

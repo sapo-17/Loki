@@ -5,9 +5,9 @@ import unittest
 import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "Payload_Type" / "loki"))
+sys.path.insert(0, str(ROOT / "code"))
 
-from loki.protocol import (  # noqa: E402
+from protocol import (  # noqa: E402
     CHUNK_SIZE,
     MAX_BODY,
     MAX_TASKS,
@@ -152,7 +152,7 @@ class TaskTests(unittest.TestCase):
             "parameters": {
                 "program": "powershell.exe",
                 "flags": "-NoLogo -NoProfile -Command",
-                "command": "Write-Output loki",
+                "command": "Write-Output midra",
                 "timeout_seconds": 45,
                 "max_output_bytes": 123456,
             },
@@ -163,7 +163,7 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(reader.u8(), CommandId.EXEC)
         self.assertEqual(reader.text16(), "powershell.exe")
         self.assertEqual(reader.text16(), "-NoLogo -NoProfile -Command")
-        self.assertEqual(reader.text16(), "Write-Output loki")
+        self.assertEqual(reader.text16(), "Write-Output midra")
         self.assertEqual(reader.u16(), 45)
         self.assertEqual(reader.u32(), 123456)
         reader.done()
@@ -232,7 +232,7 @@ class ExecMessageTests(unittest.TestCase):
         message = decode_exec_output_request(writer.finish())
         response = message["responses"][0]
         self.assertEqual(response["user_output"], "hello")
-        self.assertEqual(response["loki_stage"], "exec_output")
+        self.assertEqual(response["stage"], "exec_output")
         self.assertNotIn("completed", response)
         ack = Frame.decode(encode_post_response(message))
         self.assertEqual(ack.kind, MessageKind.EXEC_OUTPUT_ACK)
@@ -269,7 +269,7 @@ class TransferMessageTests(unittest.TestCase):
         registration = decode_download_register_request(writer.finish())
         self.assertEqual(registration["responses"][0]["download"]["total_chunks"], 2)
         self.assertEqual(
-            registration["responses"][0]["loki_stage"],
+            registration["responses"][0]["stage"],
             "download_register",
         )
 
@@ -341,7 +341,7 @@ class TransferMessageTests(unittest.TestCase):
         registration = Frame.decode(encode_post_response({"responses": [{
             "status": "success",
             "file_id": FILE_ID,
-            "loki_stage": "download_register",
+            "stage": "download_register",
         }]}))
         reader = Reader(registration.body)
         self.assertEqual(reader.u8(), 1)
@@ -354,7 +354,7 @@ class TransferMessageTests(unittest.TestCase):
             "total_chunks": 1,
             "chunk_num": 1,
             "chunk_data": base64.b64encode(b"test").decode(),
-            "loki_stage": "upload_chunk",
+            "stage": "upload_chunk",
         }]}))
         reader = Reader(upload.body)
         self.assertEqual(reader.u8(), 1)
@@ -375,7 +375,7 @@ class TransferMessageTests(unittest.TestCase):
                         "total_chunks": 1,
                         "chunk_num": 1,
                         "chunk_data": data,
-                        "loki_stage": "upload_chunk",
+                        "stage": "upload_chunk",
                     }]})
 
 

@@ -82,7 +82,7 @@ intended for third-party systems.
   independent signature from the agent.
 - **Marker secrecy.** Anyone who can read the build can obtain the marker token;
   the gate enforces lab scope, not cryptographic authorization.
-- **Build configuration.** Generated `loki_config.h` contains the AES key and
+- **Build configuration.** Generated `config.h` contains the AES key and
   must never be committed or published.
 - **Live C2.** End-to-end check-in, probe, transfer, shellcode, and persistence
   were exercised through the lab HTTP listener. Hostile/malformed transport

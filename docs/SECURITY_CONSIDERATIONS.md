@@ -2,7 +2,7 @@
 
 ## Authorized boundary
 
-Loki is a laboratory C2 agent for an isolated, explicitly authorized
+Midra is a laboratory C2 agent for an isolated, explicitly authorized
 environment. It is not intended for production hosts, third-party systems,
 domain controllers, Internet-facing infrastructure, personal data, credentials,
 or arbitrary files.
@@ -36,7 +36,7 @@ Windows adds:
 The default root is:
 
 ```text
-C:\ProgramData\Loki\Transfer
+C:\ProgramData\Midra\Transfer
 ```
 
 The local JSONL audit is optional evidence and is neither authenticated nor
@@ -86,7 +86,7 @@ output and side effects are understood.
 
 At startup, after the marker and compiled expiry checks pass, the agent
 ensures the current user's `Software\Microsoft\Windows\CurrentVersion\Run`
-value named `Loki` points to the current executable. The operation is
+value named `Midra` points to the current executable. The operation is
 idempotent and compares the existing value before writing. It requires no
 elevation and creates no service, scheduled task, or WMI subscription. It
 executes at user logon, not before logon. `persist remove` deletes the value
@@ -113,7 +113,7 @@ The project does not disable, exclude, or blind Defender, Sysmon, or event
 logging. Useful correlation sources include:
 
 - Mythic task creation, delivery, chunk, and result records;
-- `loki-audit.jsonl`;
+- `midra-audit.jsonl`;
 - independent SHA-256 values at both endpoints;
 - Sysmon process/network/file/registry events covered by the installed policy;
 - Security 4688 when process-creation auditing is enabled;

@@ -1,4 +1,4 @@
-# Loki protocol v4
+# Midra protocol v4
 
 The translator and agent use a compact binary protocol inside the official
 Mythic HTTP profile. Mythic prepends the 16-byte payload/callback UUID,
@@ -100,7 +100,7 @@ task UUID | sequence u32 | length u16 | UTF-8 data
 
 `sequence` starts at one; data is at most 60,000 bytes. The translator emits a
 `post_response` with `user_output` as a plain string, `status=success`, and
-`loki_stage=exec_output`; it does not mark the task complete. The ACK is one
+`stage=exec_output`; it does not mark the task complete. The ACK is one
 status byte.
 
 The terminal `EXEC_RESULT_REQUEST` body is:
@@ -143,7 +143,7 @@ a `RESPONSE_REQUEST` and acknowledged with `RESPONSE_ACK`.
 
 ## Correlation
 
-The translator adds a private `loki_stage` field to responses so it
+The translator adds a private `stage` field to responses so it
 can encode the correct ACK for registration, download chunk, upload chunk, or
 terminal result. The field is not written to the target filesystem. Mythic
 reflects non-reserved response keys.

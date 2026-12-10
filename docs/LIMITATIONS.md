@@ -89,7 +89,7 @@
   build cannot be revived by renewing the marker.
 - The protocol is custom to this payload type and is not a universal Mythic
   agent protocol.
-- Live Mythic tasking was exercised through the lab `loki-http` listener for
+- Live Mythic tasking was exercised through the lab `midra-http` listener for
   check-in, probe, transfer, shellcode, persistence, and `exec` (cmd and
   PowerShell). Hostile/malformed live transport frames remain untested.
 

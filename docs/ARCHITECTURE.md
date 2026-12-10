@@ -1,6 +1,6 @@
 # Architecture
 
-Loki 0.3.0 is a persistent x64 Mythic agent. The payload is a
+Midra 1.0.0 is a persistent x64 Mythic agent. The payload is a
 GUI-subsystem Windows executable built with MinGW-w64 and the official Mythic
 `http` C2 profile. The translator carries a compact binary protocol over the
 profile's AES/HMAC envelope.
@@ -50,7 +50,7 @@ table entry, a task encoding/decoding path, a Python command class, and a test.
 ## Persistent loop
 
 The agent checks in once, then polls in a loop. Each task request advertises
-`LOKI_MAX_TASKS` (8); the translator returns zero to eight tasks. The agent
+`MIDRA_MAX_TASKS` (8); the translator returns zero to eight tasks. The agent
 executes every task in order, sends one terminal result for each, then sleeps.
 A transport or result-ack failure tears down the WinHTTP session, sleeps, and
 reconnects with a fresh check-in. A marker or expiry failure destroys the
@@ -64,7 +64,7 @@ reuse the same `chunk.c` request path.
 
 ## Safety gate
 
-`loki_safety_validate` checks:
+`safety_validate` checks:
 
 - the compiled build time is in the past;
 - the compiled expiry time has not passed;
@@ -137,8 +137,8 @@ interactive console programs are not supported.
 ## Persistence
 
 After the marker and compiled expiry gate succeeds, the agent calls
-`loki_persist_ensure`. It reads the current executable path and ensures a
-quoted `REG_SZ` value named `Loki` exists under:
+`persist_ensure`. It reads the current executable path and ensures a
+quoted `REG_SZ` value named `Midra` exists under:
 
 ```text
 HKCU\Software\Microsoft\Windows\CurrentVersion\Run
@@ -153,10 +153,10 @@ current process lifetime.
 
 ## Sleep mask
 
-`loki_sleep_mask_init` parses the loaded PE, records the header and every
+`sleep_mask_init` parses the loaded PE, records the header and every
 loaded section with its intended protection, skips discardable/debug
 sections, allocates a context and an RX stub, and copies the stub from the
-image. `loki_sleep_masked` generates a random key, calls the stub, and clears
+image. `sleep_masked` generates a random key, calls the stub, and clears
 the key.
 
 The stub performs, in a copied code page:
@@ -175,7 +175,7 @@ the context. The context, stub, thread stack, heap, and WinHTTP handles are not
 encrypted. The technique is memory obfuscation; it is not a cryptographic
 boundary and not a claim of EDR/AV bypass.
 
-`loki_sleep_masked` now uses a Foliage-inspired APC path: it creates a worker
+`sleep_masked` now uses a Foliage-inspired APC path: it creates a worker
 thread suppressed with `CREATE_SUSPENDED`, queues one APC pointing at the RX
 stub, and resumes the worker. The worker calls `SleepEx(INFINITE, TRUE)`; the
 APC runs the encrypt/sleep/decrypt stub from memory outside the encrypted

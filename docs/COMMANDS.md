@@ -1,6 +1,6 @@
 # Commands
 
-Loki 0.3.0 exposes six native commands through a static table. None
+Midra 1.0.0 exposes six native commands through a static table. None
 is a BOF, a reflective PE, or a DLL plugin.
 
 ## Basename policy for transfer commands
@@ -19,7 +19,7 @@ by the Python task layer and the Windows agent:
 There is no extension restriction and no fixed size ceiling. Directories,
 drive-qualified paths, alternate data streams, and Unicode names are rejected.
 The directory is selected by the `transfer_root` build parameter; the default is
-`C:\ProgramData\Loki\Transfer`. See [BUILD.md](BUILD.md).
+`C:\ProgramData\Midra\Transfer`. See [BUILD.md](BUILD.md).
 
 ## `environment_probe`
 
@@ -140,7 +140,7 @@ persist remove
 ```
 
 `install` writes a quoted current-executable path as `REG_SZ` value
-`Loki` under
+`Midra` under
 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. This is a per-user Run
 value: no administrator right, service, scheduled task, or WMI subscription.
 It executes at user logon, not before logon. `remove` deletes the value.

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Loki is designed only for an isolated, explicitly authorized virtual
+Midra is designed only for an isolated, explicitly authorized virtual
 laboratory. This document describes roles and controls, not a deployable
 network configuration. It omits addresses, credentials, personal identifiers,
 and management endpoints.
@@ -31,7 +31,7 @@ verified.
 The current lab build uses the default compiled directory:
 
 ```text
-C:\ProgramData\Loki\Transfer
+C:\ProgramData\Midra\Transfer
 ```
 
 A custom build can select another absolute local directory through the
@@ -40,7 +40,7 @@ A custom build can select another absolute local directory through the
 The local audit file is:
 
 ```text
-C:\ProgramData\Loki\Transfer\loki-audit.jsonl
+C:\ProgramData\Midra\Transfer\midra-audit.jsonl
 ```
 
 Validation helpers may use a separate `Validation` directory under the same
@@ -66,7 +66,7 @@ Before a Windows run:
 - The agent stays resident and polls with the configured interval/jitter.
 - On marker/expiry failure it enters a dormant masked-sleep loop and makes no
   C2 request.
-- Loki ensures the current user's Run value automatically when the marker and
+- Midra ensures the current user's Run value automatically when the marker and
   compiled expiry checks pass. It executes at logon, not before logon.
   `persist install` is an idempotent manual trigger and `persist remove`
   deletes the value.
@@ -80,7 +80,7 @@ Before a Windows run:
 After preserving sanitized hashes, task identifiers, timestamps, audit records,
 and relevant event identifiers:
 
-- `persist remove` or delete the `Loki` Run value;
+- `persist remove` or delete the `Midra` Run value;
 - stop the agent process;
 - remove the test PE, build marker, temporary transfer files, validation
   binaries, and fixtures that are no longer required;

@@ -1,23 +1,23 @@
-# Loki
+# Midra
 
 **A persistent x64 Mythic agent for authorized Windows red-team scopes.**
 
-Loki is a small, modular C17 agent for Mythic 3.x. It provides streaming file
+Midra is a small, modular C17 agent for Mythic 3.x. It provides streaming file
 transfer, in-process x64 shellcode execution, command execution without a
 console window, current-user Run-key persistence, and a Foliage-inspired APC
 sleep mask. It is deliberately not a COFF/BOF loader, a reflective PE loader, a
 DLL plugin host, or a remote-injection framework.
 
-> **Repository:** [`Loki`](https://github.com/sapo-17/Loki)<br>
-> **Payload type:** `loki` · **Translator:** `loki_translator`<br>
-> **Version:** 0.3.0 · **License:** MIT<br>
+> **Repository:** [`Midra`](https://github.com/sapo-17/Midra)<br>
+> **Payload type:** `midra` · **Translator:** `midra_translator`<br>
+> **Version:** 1.0.0 · **License:** MIT<br>
 > **Status:** lab-ready; not a production C2 platform and not an EDR/AV bypass.
 
 This repository is for authorized security research, adversary emulation, and
 defensive validation in an isolated laboratory. It is not a turnkey operation
 against third-party systems.
 
-## Why Loki
+## Why Midra
 
 - **Small, explicit lifecycle.** WinMain performs initialization, the safety
   gate, check-in, task polling, reconnect, jitter, and the dormant/sleep loops.
@@ -50,7 +50,7 @@ against third-party systems.
 | File transfer | Streaming, any safe ASCII basename, any file type, no fixed application-level ceiling |
 | Code execution | Position-independent x64 shellcode in a thread in the agent process |
 | Command execution | Generic `exec` for cmd.exe, PowerShell, `pwsh`, or an absolute executable; merged output; no console window |
-| Persistence | Automatic `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` value named `Loki`; current user only |
+| Persistence | Automatic `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` value named `Midra`; current user only |
 | Idle behavior | RC4-drop768 image-section mask driven by a Foliage-inspired APC worker; no network while sleeping |
 | Safety gate | Build-specific marker plus compiled build/expiry window |
 | Build | MinGW-w64 x64, strict warnings-as-errors, generated per-payload header |
@@ -72,21 +72,23 @@ against third-party systems.
 Clone the repository, then run the installer from the Mythic installation:
 
 ```bash
-git clone https://github.com/sapo-17/Loki.git /path/to/loki
-cd /path/to/Mythic
-sudo ./mythic-cli install folder /path/to/loki -f
+git clone https://github.com/sapo-17/Midra.git /path/to/midra
+cd /path/to/midra
+./scripts/install-mythic.sh /path/to/Mythic
 ```
 
-The service container is named `loki`; the payload type is `loki` and the
-translator is `loki_translator`. The builder uses the public
-`Payload_Type/loki/Dockerfile` and `.dockerignore`; no local builder image is
-required.
+The script copies `config.json` and `code/` into a temporary
+`Payload_Type/midra` staging directory, because `mythic-cli install folder`
+requires `Payload_Type/<agent>`, then invokes the installer. The service
+container is named `midra`; the payload type is `midra` and the translator is
+`midra_translator`. The builder uses the public `code/Dockerfile` and
+`.dockerignore`; no local builder image is required.
 
 ### 3. Build a payload
 
 Create a Windows payload in the Mythic UI or through GraphQL and select:
 
-- payload type `loki`;
+- payload type `midra`;
 - exactly one official `http` C2 profile;
 - `AESPSK = aes256_hmac`;
 - a callback host that is private, loopback, link-local, `localhost`, or
@@ -102,22 +104,22 @@ do not copy a marker token from this README.
 Create the transfer root before deployment. The agent does not create it:
 
 ```powershell
-New-Item -ItemType Directory -Force -Path 'C:\ProgramData\Loki\Transfer'
+New-Item -ItemType Directory -Force -Path 'C:\ProgramData\Midra\Transfer'
 ```
 
 Create the marker using the exact path and content printed by the build:
 
 ```powershell
-Set-Content -Path 'C:\ProgramData\Loki\loki.allow' `
-  -Value 'LOKI-LAB-V1:<build-id-from-mythic>' -NoNewline
+Set-Content -Path 'C:\ProgramData\Midra\midra.allow' `
+  -Value 'MIDRA-LAB-V1:<build-id-from-mythic>' -NoNewline
 ```
 
-Without a valid marker, or after the compiled expiry, Loki stays in the dormant
+Without a valid marker, or after the compiled expiry, Midra stays in the dormant
 masked-sleep loop and makes no network request.
 
 ### 5. Deploy and task
 
-Run the generated `loki.exe` as the authorized test user. Loki starts its
+Run the generated `midra.exe` as the authorized test user. Midra starts its
 persistent loop, ensures the current-user Run value after the safety gate, checks
 in, and polls Mythic. Use the Mythic UI to issue commands; `exec` does not
 provide an interactive console and its stdin is `NUL`.
@@ -172,7 +174,7 @@ only the direct child; grandchildren are not tracked.
 ### `persist`
 
 `persist install` writes a quoted current-executable path as a `REG_SZ` value
-named `Loki` under:
+named `Midra` under:
 
 ```text
 HKCU\Software\Microsoft\Windows\CurrentVersion\Run
@@ -187,7 +189,7 @@ service and not an elevation primitive.
 
 | Name | Type | Default | Purpose |
 |---|---|---|---|
-| `transfer_root` | String | `C:\ProgramData\Loki\Transfer` | Absolute local Windows directory used by `download`, `upload`, and the JSONL audit |
+| `transfer_root` | String | `C:\ProgramData\Midra\Transfer` | Absolute local Windows directory used by `download`, `upload`, and the JSONL audit |
 
 The value must be an absolute drive path with printable ASCII components and no
 UNC/device path, relative component, alternate stream, wildcard, reserved device
@@ -199,11 +201,11 @@ on the target. See [Build](docs/BUILD.md) for the complete validation rules.
 The Mythic builder invokes the same Makefile used locally:
 
 ```bash
-cd Payload_Type/loki/loki/agent_code
-make BUILD_DIR=/tmp/loki-build CONFIG_DIR=/tmp/loki-build/generated all
+cd code/source
+make BUILD_DIR=/tmp/midra-build CONFIG_DIR=/tmp/midra-build/generated all
 ```
 
-The result is `loki.exe`, a GUI-subsystem PE32+ x86-64 executable with no
+The result is `midra.exe`, a GUI-subsystem PE32+ x86-64 executable with no
 console window. The build uses C17 with strict warnings-as-errors, stack
 protection, section garbage collection, ASLR, NX compatibility, and
 high-entropy VA.
@@ -211,7 +213,7 @@ high-entropy VA.
 Validation targets:
 
 ```bash
-make BUILD_DIR=/tmp/loki-build CONFIG_DIR=/tmp/loki-build/generated \
+make BUILD_DIR=/tmp/midra-build CONFIG_DIR=/tmp/midra-build/generated \
   sleep-test shellcode-test persist-test transfer-tests exec-test
 ```
 
@@ -222,30 +224,38 @@ Run the resulting Windows programs only on an authorized test host.
 Python protocol, codec, policy, and build-configuration tests:
 
 ```bash
-PYTHONPATH=Payload_Type/loki python3 -m unittest discover -s tests -q
+PYTHONPATH=code python3 -m unittest discover -s tests -q
 ```
 
-Current observed evidence is recorded in [Testing](docs/TESTING.md), including:
+Current evidence is recorded in [Testing](docs/TESTING.md). For the 1.0.0
+refactor I observed:
 
-- Python and portable C protocol tests;
-- strict MinGW builds with warnings treated as errors;
-- Windows filesystem, sleep-mask, shellcode, persistence, and `exec` tests;
-- live Mythic check-in and tasking through an isolated HTTP listener;
-- a public Docker image built from a clean clone, installed through
-  `mythic-cli`, and used to build a payload successfully.
+- 32 Python tests and the portable C protocol test passing;
+- a strict MinGW build with warnings treated as errors, producing
+  `midra.exe` (381,990 bytes) and all validation executables;
+- a Docker image built from `code/` and running as the unprivileged `midra`
+  user, with the service package importing successfully.
+
+Windows runtime and live Mythic tasking were not rerun for 1.0.0 after the
+rename; the documented Windows and live-Mythic results are the historical
+0.3.0 baseline, not 1.0.0 claims.
 
 ## Repository layout
 
 ```text
-Payload_Type/loki/
+code/
   Dockerfile                 public, digest-pinned payload service builder
   .dockerignore              excludes secrets, build output, tests, and evidence
-  loki/
-    agent_code/              C17 agent, headers, Makefile, validation programs
-    agent_functions/         Mythic payload type and command definitions
-    protocol.py              binary protocol codec
-    translator_codec.py      Mythic translator support
+  main.py                    Mythic service entry point
+  requirements.txt           pinned Python service dependency
+  build_config.py            build-time validation and config.h rendering
+  file_policy.py             transfer basename policy
+  protocol.py                binary protocol codec
+  translator_codec.py        Mythic translator support
+  functions/                 Mythic payload type and command definitions
+  source/                    C17 agent, headers, Makefile, validation programs
   translator/                Mythic translator
+scripts/install-mythic.sh    staging installer for Mythic CLI
 docs/                        architecture, commands, protocol, build, testing, limits
 tests/                       Python tests and deterministic protocol fixtures
 ```
@@ -290,7 +300,7 @@ See [Limitations](docs/LIMITATIONS.md) for the full list.
 
 ## Security and authorized use
 
-Use Loki only on systems you own or are explicitly authorized to test, within a
+Use Midra only on systems you own or are explicitly authorized to test, within a
 defined scope and time window. The project is intended for isolated laboratory
 work, defensive validation, and education.
 
@@ -300,7 +310,7 @@ a substitute for rules of engagement. Do not commit generated configuration,
 marker tokens, AES keys, lab credentials, target evidence, or private
 infrastructure details to the public repository.
 
-The service container runs as an unprivileged `loki` user. The public Docker
+The service container runs as an unprivileged `midra` user. The public Docker
 build context excludes generated configuration, `.env` files, keys, logs,
 archives, tests, and build output. Docker, PyPI, and apt remain supply-chain
 trust boundaries; inspect and pin dependencies for your own environment.
@@ -321,9 +331,9 @@ trust boundaries; inspect and pin dependencies for your own environment.
 ## Acknowledgements
 
 Mythic and its official HTTP C2 profile provide the service model, C2 profile,
-and transport envelope. The Loki translator and agent are original work. The
+and transport envelope. The Midra translator and agent are original work. The
 sleep-mask design is inspired by publicly documented Foliage/Ekko research;
-Loki does not include copied third-party source. See [Sources](docs/SOURCES.md)
+Midra does not include copied third-party source. See [Sources](docs/SOURCES.md)
 for references and license notes.
 
 ## License

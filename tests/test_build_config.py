@@ -4,9 +4,9 @@ import sys
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "Payload_Type" / "loki"))
+sys.path.insert(0, str(ROOT / "code"))
 
-from loki.build_config import (  # noqa: E402
+from build_config import (  # noqa: E402
     AUDIT_FILENAME,
     TRANSFER_CHUNK_SIZE,
     TRANSFER_ROOT,
@@ -31,7 +31,7 @@ def parameters(**overrides):
             "enc_key": base64.b64encode(KEY).decode(),
             "dec_key": base64.b64encode(KEY).decode(),
         },
-        "headers": {"User-Agent": "Loki/0.2/0.2"},
+        "headers": {"User-Agent": "Midra/1.0.0"},
         "proxy_host": "",
         "callback_interval": "15",
         "callback_jitter": "20",
@@ -49,31 +49,31 @@ class BuildConfigTests(unittest.TestCase):
         self.assertEqual(config.expires_unix - config.built_unix, 14 * 24 * 60 * 60)
         self.assertEqual(
             config.marker_token,
-            f"LOKI-LAB-V1:{BUILD_ID}\n",
+            f"MIDRA-LAB-V1:{BUILD_ID}\n",
         )
         header = render_header(config)
-        self.assertIn("LOKI_CALLBACK_PORT 8080U", header)
-        self.assertIn("LOKI_CALLBACK_TLS 0", header)
+        self.assertIn("CALLBACK_PORT 8080U", header)
+        self.assertIn("CALLBACK_TLS 0", header)
         self.assertIn(
-            f'LOKI_ROOT L"{TRANSFER_ROOT.replace(chr(92), chr(92) * 2)}"',
+            f'TRANSFER_ROOT L"{TRANSFER_ROOT.replace(chr(92), chr(92) * 2)}"',
             header,
         )
-        self.assertIn(f'LOKI_AUDIT_FILENAME L"{AUDIT_FILENAME}"', header)
-        self.assertIn(f"LOKI_CHUNK_SIZE {TRANSFER_CHUNK_SIZE}U", header)
-        self.assertIn("LOKI_SLEEP_SECONDS 15U", header)
-        self.assertIn("LOKI_JITTER_PERCENT 20U", header)
+        self.assertIn(f'AUDIT_FILENAME L"{AUDIT_FILENAME}"', header)
+        self.assertIn(f"CHUNK_SIZE {TRANSFER_CHUNK_SIZE}U", header)
+        self.assertIn("SLEEP_SECONDS 15U", header)
+        self.assertIn("JITTER_PERCENT 20U", header)
         self.assertNotIn("MAX_FILE_SIZE", header)
         self.assertNotIn(base64.b64encode(KEY).decode(), header)
 
     def test_accepts_and_renders_custom_transfer_root(self):
-        root = r"D:\Lab\Loki Transfer"
+        root = r"D:\Lab\Midra Transfer"
         config = from_mythic(
             PAYLOAD_ID, parameters(), BUILD_ID, 1_700_000_000, transfer_root=root
         )
         self.assertEqual(config.transfer_root, root)
         header = render_header(config)
         self.assertIn(
-            f'LOKI_ROOT L"{root.replace(chr(92), chr(92) * 2)}"',
+            f'TRANSFER_ROOT L"{root.replace(chr(92), chr(92) * 2)}"',
             header,
         )
 
@@ -83,24 +83,24 @@ class BuildConfigTests(unittest.TestCase):
             "relative\\path",
             "C:",
             "C:\\",
-            "C:/Loki/Transfer",
+            "C:/Midra/Transfer",
             "\\server\\share",
-            "\\?\\C:\\Loki",
-            "C:\\Loki\\..\\Transfer",
-            "C:\\Loki\\.\\Transfer",
-            "C:\\Loki\\Transfer ",
-            "C:\\Loki\\Transfer.",
-            "C:\\Loki\\NUL",
-            "C:\\Loki\\con.txt",
-            "C:\\Loki\\file:stream",
-            "C:\\Loki\\file?.txt",
-            "C:\\Loki\\file*.txt",
-            "C:\\Loki\\file|name",
-            "C:\\Loki\\file\"name",
-            "C:\\Loki\\file<name",
-            "C:\\Loki\\file>name",
-            "C:\\Loki\\file/name",
-            "C:\\Loki\\caf\u00e9",
+            "\\?\\C:\\Midra",
+            "C:\\Midra\\..\\Transfer",
+            "C:\\Midra\\.\\Transfer",
+            "C:\\Midra\\Transfer ",
+            "C:\\Midra\\Transfer.",
+            "C:\\Midra\\NUL",
+            "C:\\Midra\\con.txt",
+            "C:\\Midra\\file:stream",
+            "C:\\Midra\\file?.txt",
+            "C:\\Midra\\file*.txt",
+            "C:\\Midra\\file|name",
+            "C:\\Midra\\file\"name",
+            "C:\\Midra\\file<name",
+            "C:\\Midra\\file>name",
+            "C:\\Midra\\file/name",
+            "C:\\Midra\\caf\u00e9",
             "C:\\" + ("x" * (TRANSFER_ROOT_MAX_LENGTH + 1)),
         ]
         for value in invalid:

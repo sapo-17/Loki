@@ -19,7 +19,7 @@ build/
 *.pdb
 
 # Per-build configuration and marker material
-loki_config.h
+config.h
 *.allow
 .env
 .env.*

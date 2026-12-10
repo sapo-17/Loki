@@ -3,9 +3,9 @@ import sys
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "Payload_Type" / "loki"))
+sys.path.insert(0, str(ROOT / "code"))
 
-from loki.file_policy import validate_transfer_filename  # noqa: E402
+from file_policy import validate_transfer_filename  # noqa: E402
 
 
 class FilePolicyTests(unittest.TestCase):
